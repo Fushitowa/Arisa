@@ -1268,6 +1268,18 @@ def _next_voice_speech_boundary(text: str, *, has_spoken: bool) -> Optional[int]
     return boundary if boundary > 0 else text.rfind(" ", 1, 420)
 
 
+def _first_voice_speech_boundary(text: str) -> Optional[int]:
+    """Release a long opening sentence at its first complete spoken clause."""
+    sentence = _find_voice_sentence_boundary(text)
+    clause = next(
+        (match.end() for match in re.finditer(r"[,;:—]\s+", text) if match.end() >= 80),
+        None,
+    )
+    if clause is not None and (sentence is None or clause < sentence):
+        return clause
+    return sentence
+
+
 def _execute_streamed_desktop_tools(tool_calls: dict, user_text: str) -> tuple[str, bool]:
     requested_apps = []
     requested_actions_by_app = {}
@@ -1348,6 +1360,15 @@ async def _stream_voice_reply(
                     "max_tokens": max_tokens,
                     "stream": True,
                 }
+                # GPT-OSS supports low/medium/high effort. Casual voice turns
+                # benefit from a quicker first spoken token; tool turns keep
+                # the model's default effort for reliable action selection.
+                if (
+                    VOICE_MODEL in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
+                    and not computer_action_is_requested(user_text)
+                    and not voice_reply_requests_detail(user_text)
+                ):
+                    request["reasoning_effort"] = "low"
                 if desktop_mode:
                     request["tools"] = [DESKTOP_TOOL]
                     request["tool_choice"] = "auto"
@@ -1368,9 +1389,10 @@ async def _stream_voice_reply(
                             reply_parts.append(content)
                             sentence_buffer += content
                             while True:
-                                boundary = _next_voice_speech_boundary(
-                                    sentence_buffer,
-                                    has_spoken=bool(spoken_parts),
+                                boundary = (
+                                    _first_voice_speech_boundary(sentence_buffer)
+                                    if not spoken_parts
+                                    else _next_voice_speech_boundary(sentence_buffer, has_spoken=True)
                                 )
                                 if boundary is None or boundary <= 0:
                                     break
