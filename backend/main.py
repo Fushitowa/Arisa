@@ -31,6 +31,23 @@ DB_PATH = Path(os.getenv("DATABASE_PATH", str(Path(__file__).parent / "lizz.db")
 MAX_UPLOAD = int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
 MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 VOICE_MODEL = os.getenv("GROQ_VOICE_MODEL", "openai/gpt-oss-20b")
+DEFAULT_GROQ_MODELS = (
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+    "minimaxai/minimax-m2.7",
+    "meta-models/muse-spark-open",
+)
+_configured_models = [item.strip() for item in os.getenv("GROQ_CHAT_MODELS", ",".join(DEFAULT_GROQ_MODELS)).split(",") if item.strip()]
+MODEL_OPTIONS = tuple(dict.fromkeys([MODEL, VOICE_MODEL, *_configured_models]))[:5]
+MODEL_LABELS = {
+    "openai/gpt-oss-120b": "GPT OSS 120B · balanced",
+    "openai/gpt-oss-20b": "GPT OSS 20B · fast",
+    "qwen/qwen3.8-27b": "Qwen 3.8 27B",
+    "minimaxai/minimax-m2.7": "MiniMax M2.7",
+    "meta-models/muse-spark-open": "Muse Spark Open",
+}
+DAILY_TOKEN_LIMIT = max(1, int(os.getenv("GROQ_DAILY_TOKEN_LIMIT", "200000")))
 WHISPER_MODEL = os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
 CHAT_REPLY_TOKENS = int(os.getenv("ARISA_CHAT_REPLY_TOKENS", "2048"))
 VOICE_REPLY_TOKENS = int(os.getenv("ARISA_VOICE_REPLY_TOKENS", "768"))
@@ -83,6 +100,11 @@ DESKTOP_PROCESS_NAMES = {
 }
 COMPUTER_SKILLS_DIRECTORY = Path(__file__).parent / "skills"
 COMPUTER_SKILLS = discover_skills(COMPUTER_SKILLS_DIRECTORY)
+_usage_lock = threading.Lock()
+_pending_model_usage: dict[tuple[str, str], int] = {}
+_recent_rate_limits: dict[str, dict] = {}
+_available_model_ids: set[str] | None = None
+_available_model_checked_at = 0.0
 
 
 def discover_computer_skills() -> dict[str, Path]:
@@ -398,7 +420,7 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE   = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 ELEVENLABS_MODEL   = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
 
-app = FastAPI(title="Arisa AI API", version="0.2.3")
+app = FastAPI(title="Arisa AI API", version="0.2.4")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -443,6 +465,8 @@ def initialize():
         CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, filename TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS creator_identity (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, role TEXT NOT NULL, details TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS model_daily_usage (usage_day TEXT NOT NULL, model TEXT NOT NULL, total_tokens INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (usage_day, model));
         """)
         # This protected record is kept outside ordinary, user-editable memories.
         conn.execute(
@@ -460,6 +484,146 @@ def initialize():
 initialize()
 
 
+def _utc_usage_day() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def _read_model_settings(conn=None) -> dict[str, str]:
+    if conn is None:
+        with db() as db_conn:
+            rows = db_conn.execute(
+                "SELECT key, value FROM app_settings WHERE key IN ('chat_model', 'voice_model')"
+            ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT key, value FROM app_settings WHERE key IN ('chat_model', 'voice_model')"
+        ).fetchall()
+    saved = {row["key"]: row["value"] for row in rows}
+    return {
+        "chat_model": saved.get("chat_model", MODEL),
+        "voice_model": saved.get("voice_model", VOICE_MODEL),
+    }
+
+
+def _model_candidates(primary: str) -> list[str]:
+    ordered = list(dict.fromkeys(model for model in [primary, *MODEL_OPTIONS] if model in MODEL_OPTIONS))
+    with _usage_lock:
+        available = _available_model_ids
+    return [model for model in ordered if available is None or model in available]
+
+
+def _model_usage_day() -> str:
+    return _utc_usage_day()
+
+
+def _record_completion_usage(model: str, completion, headers=None) -> None:
+    usage = getattr(completion, "usage", None)
+    total = getattr(usage, "total_tokens", None) if usage is not None else None
+    if total is None and isinstance(usage, dict):
+        total = usage.get("total_tokens")
+    try:
+        total = int(total)
+    except (TypeError, ValueError):
+        total = 0
+    headers = headers or getattr(completion, "_headers", None) or getattr(completion, "headers", None)
+    if headers:
+        try:
+            limit = int(headers.get("x-ratelimit-limit-tokens"))
+            remaining = int(headers.get("x-ratelimit-remaining-tokens"))
+            reset = headers.get("x-ratelimit-reset-tokens")
+            with _usage_lock:
+                _recent_rate_limits[model] = {
+                    "tokens_per_minute_limit": limit,
+                    "tokens_per_minute_remaining": remaining,
+                    "tokens_per_minute_resets_in": str(reset) if reset is not None else None,
+                    "observed_at": now(),
+                }
+        except (TypeError, ValueError, AttributeError):
+            pass
+    if total > 0:
+        key = (_model_usage_day(), model)
+        with _usage_lock:
+            _pending_model_usage[key] = _pending_model_usage.get(key, 0) + total
+
+
+def _flush_model_usage() -> None:
+    with _usage_lock:
+        pending = dict(_pending_model_usage)
+    if not pending:
+        return
+    try:
+        with db() as conn:
+            conn.executemany(
+                "INSERT INTO model_daily_usage (usage_day, model, total_tokens) VALUES (?, ?, ?) "
+                "ON CONFLICT(usage_day, model) DO UPDATE SET total_tokens = total_tokens + excluded.total_tokens",
+                [(day, model, tokens) for (day, model), tokens in pending.items()],
+            )
+    except sqlite3.Error:
+        logging.getLogger(__name__).exception("Could not save model token usage yet.")
+        return
+    with _usage_lock:
+        for key, saved in pending.items():
+            current = _pending_model_usage.get(key, 0)
+            if current <= saved:
+                _pending_model_usage.pop(key, None)
+            else:
+                _pending_model_usage[key] = current - saved
+
+
+def _configured_model_usage() -> dict:
+    _flush_model_usage()
+    today = _model_usage_day()
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT model, total_tokens FROM model_daily_usage WHERE usage_day=?", (today,)
+        ).fetchall()
+    used = {row["model"]: row["total_tokens"] for row in rows}
+    with _usage_lock:
+        limits = dict(_recent_rate_limits)
+        for (day, model), tokens in _pending_model_usage.items():
+            if day == today:
+                used[model] = used.get(model, 0) + tokens
+    result = {}
+    for model in MODEL_OPTIONS:
+        model_used = int(used.get(model, 0))
+        rate = limits.get(model, {})
+        result[model] = {
+            "daily_limit": DAILY_TOKEN_LIMIT,
+            "arisa_tokens_used_today": model_used,
+            "estimated_daily_tokens_remaining": max(0, DAILY_TOKEN_LIMIT - model_used),
+            "estimate_note": "Arisa usage only; other apps using this Groq organization are not included.",
+            # Groq's successful-response token header is a per-minute limit, not daily TPD.
+            **rate,
+        }
+    return result
+
+
+def _available_model_options(client=None) -> list[dict]:
+    global _available_model_ids, _available_model_checked_at
+    current_time = time.monotonic()
+    with _usage_lock:
+        cached_ids = _available_model_ids
+        cache_fresh = current_time - _available_model_checked_at < 300
+    if not cache_fresh and client is not None:
+        try:
+            result = client.models.list()
+            ids = {item.id for item in getattr(result, "data", []) if getattr(item, "id", None)}
+            with _usage_lock:
+                _available_model_ids = ids
+                _available_model_checked_at = current_time
+                cached_ids = ids
+        except Exception:
+            logging.getLogger(__name__).info("Could not refresh the Groq model list; keeping the last model list.")
+    return [
+        {
+            "id": model,
+            "label": MODEL_LABELS.get(model, model),
+            "available": cached_ids is None or model in cached_ids,
+        }
+        for model in MODEL_OPTIONS
+    ]
+
+
 class ChatRequest(BaseModel):
     conversation_id: Optional[str] = None
     message: str = Field(min_length=1, max_length=12000)
@@ -467,6 +631,11 @@ class ChatRequest(BaseModel):
     computer_use: bool = False
     screen_vision: bool = False
     task_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class ModelSettingsRequest(BaseModel):
+    chat_model: str = Field(min_length=1, max_length=120)
+    voice_model: str = Field(min_length=1, max_length=120)
 
 
 class MemoryRequest(BaseModel):
@@ -1050,6 +1219,72 @@ def _retryable_generation_error(exc: Exception) -> bool:
     }
 
 
+def _model_unavailable_error(exc: Exception) -> bool:
+    status_code = getattr(exc, "status_code", None)
+    message = str(exc).casefold()
+    return status_code in {400, 403, 404} and "model" in message and any(
+        phrase in message for phrase in ("not found", "does not exist", "not available", "unsupported", "unknown")
+    )
+
+
+def _create_chat_completion_with_fallback(client, request: dict):
+    """Try the selected Groq model first, then quickly fail over on transient provider errors."""
+    primary = request["model"]
+    candidates = _model_candidates(primary) or [primary]
+    last_error = None
+    for index, candidate in enumerate(candidates):
+        candidate_request = dict(request)
+        candidate_request["model"] = candidate
+        if candidate not in {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open"}:
+            candidate_request.pop("reasoning_effort", None)
+        try:
+            raw_api = getattr(client.chat.completions, "with_raw_response", None)
+            if raw_api is not None:
+                raw = raw_api.create(**candidate_request)
+                completion = raw.parse()
+                response_headers = raw.headers
+            else:
+                completion = client.chat.completions.create(**candidate_request)
+                response_headers = None
+            actual_model = getattr(completion, "model", None) or candidate
+            _record_completion_usage(actual_model, completion, response_headers)
+            if index:
+                logging.getLogger(__name__).warning(
+                    "Model %s was unavailable; this request was served by fallback model %s.", primary, actual_model
+                )
+            return completion, actual_model
+        except Exception as exc:
+            last_error = exc
+            if not (_retryable_generation_error(exc) or _model_unavailable_error(exc)) or index == len(candidates) - 1:
+                raise
+            logging.getLogger(__name__).warning(
+                "Model %s failed with a retryable error; trying fallback %s.", candidate, candidates[index + 1]
+            )
+    raise last_error
+
+
+async def _create_stream_with_fallback(client, request: dict):
+    primary = request["model"]
+    candidates = _model_candidates(primary) or [primary]
+    last_error = None
+    for index, candidate in enumerate(candidates):
+        candidate_request = dict(request)
+        candidate_request["model"] = candidate
+        if candidate not in {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open"}:
+            candidate_request.pop("reasoning_effort", None)
+        try:
+            completion = await client.chat.completions.create(**candidate_request)
+            return completion, candidate
+        except Exception as exc:
+            last_error = exc
+            if not (_retryable_generation_error(exc) or _model_unavailable_error(exc)) or index == len(candidates) - 1:
+                raise
+            logging.getLogger(__name__).warning(
+                "Voice model %s failed before streaming; trying fallback %s.", candidate, candidates[index + 1]
+            )
+    raise last_error
+
+
 def create_assistant_reply(
     client,
     *,
@@ -1074,7 +1309,7 @@ def create_assistant_reply(
             request["tools"] = [DESKTOP_TOOL]
             request["tool_choice"] = "auto"
 
-        response = client.chat.completions.create(**request)
+        response, _used_model = _create_chat_completion_with_fallback(client, request)
         choice = response.choices[0]
         assistant_message = choice.message
         content = assistant_message.content or ""
@@ -1165,7 +1400,7 @@ def create_computer_assisted_reply(
             _clear_computer_task(task_id)
             return "I’ve stopped the computer task. No further actions were run.", acted
         response_model = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b") if has_screenshot else model
-        response = client.chat.completions.create(
+        request = dict(
             model=response_model,
             messages=messages,
             temperature=temperature,
@@ -1173,6 +1408,7 @@ def create_computer_assisted_reply(
             tools=tool_definitions,
             tool_choice="auto",
         )
+        response, _used_model = _create_chat_completion_with_fallback(client, request)
         choice = response.choices[0]
         assistant_message = choice.message
         calls = getattr(assistant_message, "tool_calls", None) or []
@@ -1396,12 +1632,13 @@ async def _stream_voice_reply(
                     "temperature": 0.65,
                     "max_tokens": max_tokens,
                     "stream": True,
+                    "stream_options": {"include_usage": True},
                 }
                 # GPT-OSS supports low/medium/high effort. Casual voice turns
                 # benefit from a quicker first spoken token; tool turns keep
                 # the model's default effort for reliable action selection.
                 if (
-                    VOICE_MODEL in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
+                    model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open"}
                     and not computer_action_is_requested(user_text)
                     and not voice_reply_requests_detail(user_text)
                 ):
@@ -1413,8 +1650,12 @@ async def _stream_voice_reply(
                 tool_calls = {}
                 finish_reason = None
                 try:
-                    completion = await client.chat.completions.create(**request)
+                    completion, active_model = await _create_stream_with_fallback(client, request)
+                    model = active_model
+                    _record_completion_usage(model, completion)
                     async for chunk in completion:
+                        if getattr(chunk, "usage", None) is not None:
+                            _record_completion_usage(model, chunk)
                         choices = getattr(chunk, "choices", None) or []
                         if not choices:
                             continue
@@ -1755,6 +1996,52 @@ def health():
     }
 
 
+@app.get("/api/models")
+def list_models():
+    api_key = os.getenv("GROQ_API_KEY")
+    client = None
+    if api_key:
+        try:
+            from groq import Groq
+            client = Groq(api_key=api_key, timeout=12.0)
+        except Exception:
+            client = None
+    return {
+        "models": _available_model_options(client),
+        "settings": _read_model_settings(),
+        "provider": "Groq",
+        "configured": bool(api_key),
+        "usage": _configured_model_usage(),
+    }
+
+
+@app.put("/api/model-settings")
+def update_model_settings(body: ModelSettingsRequest):
+    allowed = set(MODEL_OPTIONS)
+    if body.chat_model not in allowed or body.voice_model not in allowed:
+        raise HTTPException(400, "Choose a model from Arisa's configured model list.")
+    with _usage_lock:
+        available = _available_model_ids
+    if available is not None and (body.chat_model not in available or body.voice_model not in available):
+        raise HTTPException(400, "One of those models is not available to the configured Groq key.")
+    with db() as conn:
+        conn.executemany(
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [("chat_model", body.chat_model), ("voice_model", body.voice_model)],
+        )
+    return {"chat_model": body.chat_model, "voice_model": body.voice_model}
+
+
+@app.get("/api/model-usage")
+def model_usage():
+    return {
+        "provider": "Groq",
+        "daily_token_limit_estimate": DAILY_TOKEN_LIMIT,
+        "models": _configured_model_usage(),
+    }
+
+
 @app.post("/api/computer/cancel")
 def cancel_computer_task(body: ComputerCancelRequest, x_arisa_computer_token: Optional[str] = Header(None)):
     if not _computer_permissions_valid(x_arisa_computer_token, True, False):
@@ -1785,6 +2072,7 @@ def chat(body: ChatRequest, x_arisa_computer_token: Optional[str] = Header(None)
     try:
         from groq import Groq
         client = Groq(api_key=api_key, timeout=180.0)
+        selected_model = _read_model_settings()["chat_model"]
         with db() as conn:
             conversation_id = body.conversation_id
             row = conn.execute("SELECT id FROM conversations WHERE id=?", (conversation_id,)).fetchone() if conversation_id else None
@@ -1828,27 +2116,30 @@ def chat(body: ChatRequest, x_arisa_computer_token: Optional[str] = Header(None)
                 model_desktop_action = False
             else:
                 reply, model_desktop_action = create_computer_assisted_reply(
-                    client, model=MODEL, messages=messages, temperature=0.6,
+                    client, model=selected_model, messages=messages, temperature=0.6,
                     max_tokens=CHAT_REPLY_TOKENS, allow_desktop_actions=body.desktop_mode,
                     allow_computer_use=computer_allowed, allow_screen_vision=screen_allowed,
                     task_id=body.task_id,
                 ) if computer_allowed else create_assistant_reply(
-                    client, model=MODEL, messages=messages, temperature=0.6,
+                    client, model=selected_model, messages=messages, temperature=0.6,
                     max_tokens=CHAT_REPLY_TOKENS, allow_desktop_actions=body.desktop_mode,
                 )
             timestamp = now()
             conn.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (str(uuid.uuid4()), conversation_id, "user", body.message, timestamp))
             conn.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (str(uuid.uuid4()), conversation_id, "assistant", reply, timestamp))
             conn.execute("UPDATE conversations SET updated_at=? WHERE id=?", (timestamp, conversation_id))
+        _flush_model_usage()
         return {
             "conversation_id": conversation_id,
             "reply": reply,
+            "model": selected_model,
             "emotional_state": emotion["state"],
             "desktop_action": bool(action_result) or model_desktop_action,
         }
     except HTTPException:
         raise
     except Exception as exc:
+        _flush_model_usage()
         raise HTTPException(502, f"The AI request failed: {str(exc)[:240]}") from exc
 
 
@@ -2280,6 +2571,7 @@ async def voice_chat(
 
         # 3. Build context + generate reply
         with db() as conn:
+            selected_voice_model = _read_model_settings(conn)["voice_model"]
             conv_id = conversation_id
             row = (
                 conn.execute("SELECT id FROM conversations WHERE id=?", (conv_id,)).fetchone()
@@ -2328,7 +2620,7 @@ async def voice_chat(
                 return StreamingResponse(
                     _stream_voice_reply(
                         client,
-                        model=VOICE_MODEL,
+                        model=selected_voice_model,
                         messages=msgs,
                         user_text=user_text,
                         conversation_id=conv_id,
@@ -2346,12 +2638,12 @@ async def voice_chat(
                 model_desktop_action = False
             else:
                 reply, model_desktop_action = create_computer_assisted_reply(
-                    client, model=VOICE_MODEL, messages=msgs, temperature=0.65,
+                    client, model=selected_voice_model, messages=msgs, temperature=0.65,
                     max_tokens=VOICE_DETAIL_REPLY_TOKENS if detail_requested else VOICE_REPLY_TOKENS,
                     allow_desktop_actions=desktop_mode, allow_computer_use=computer_allowed,
                     allow_screen_vision=screen_allowed, task_id=task_id,
                 ) if computer_task_requested else create_assistant_reply(
-                    client, model=VOICE_MODEL, messages=msgs, temperature=0.65,
+                    client, model=selected_voice_model, messages=msgs, temperature=0.65,
                     max_tokens=VOICE_DETAIL_REPLY_TOKENS if detail_requested else VOICE_REPLY_TOKENS,
                     allow_desktop_actions=desktop_mode,
                 )
@@ -2370,6 +2662,7 @@ async def voice_chat(
                 "UPDATE conversations SET updated_at=? WHERE id=?", (ts, conv_id)
             )
 
+        _flush_model_usage()
         return {
             "conversation_id": conv_id,
             "user_transcript": user_text,
@@ -2381,6 +2674,7 @@ async def voice_chat(
     except HTTPException:
         raise
     except Exception as exc:
+        _flush_model_usage()
         raise HTTPException(502, f"Voice processing failed: {str(exc)[:240]}") from exc
 
 

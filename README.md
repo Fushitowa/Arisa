@@ -126,6 +126,12 @@ Desktop interaction is Windows-only. Accessibility coverage depends on the appli
 
 Arisa loads six prompt skills from `backend/skills`: Desktop Application Controller, Computer Use, Screen Perception, Web Browser, Text Editor, and Spotify Controller. Skills provide task-specific instructions; execution is handled by the shared, permission-gated tools in `backend/main.py` and `backend/computer_use.py`. Their front matter declares an ID, description, and comma-separated activation phrases. The loader validates those fields and the Markdown heading, discovers nested `SKILL.md` files, and logs invalid entries without preventing valid skills from loading. Screenshots stay on the separate preview-and-approval path.
 
+## Model Selection and Usage
+
+Choose separate chat and voice models in **Settings**. Arisa checks the configured Groq key's model list, keeps the selection in local SQLite settings, and tries the selected model before the remaining configured Groq models when a request hits a temporary rate limit or service error. The five model IDs can be changed with `GROQ_CHAT_MODELS` in `backend/.env`; models unavailable to the key are disabled in the selector.
+
+The token meter records token totals returned for Arisa's successful generations and estimates remaining daily tokens using `GROQ_DAILY_TOKEN_LIMIT` (default `200000`). It cannot include requests made by other apps sharing the Groq organization. Groq's successful-response token headers report per-minute tokens, which Arisa shows separately when available; use the Groq dashboard for the exact shared daily quota.
+
 The Windows interaction dependencies are listed in `backend/requirements.txt`. Before launching a development build or packaging a new installer, I run:
 
 ```powershell
