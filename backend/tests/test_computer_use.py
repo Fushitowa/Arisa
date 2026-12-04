@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import types
 import unittest
@@ -165,6 +166,64 @@ class ComputerUseTests(unittest.TestCase):
         self.assertTrue(did_act)
         action.assert_called_once()
         self.assertEqual(len(client.requests), 3)
+
+    def test_screen_perception_skill_lists_windows_when_requested(self):
+        client = FakeClient([
+            completion(calls=[tool_call("list_windows", {})]),
+            completion("A Notepad window is open."),
+        ])
+        with patch("computer_use.list_windows", return_value={"windows": [{"title": "Notepad", "active": True}]}) as list_windows:
+            reply, did_act = backend.create_computer_assisted_reply(
+                client, model="test-model", messages=[{"role": "user", "content": "Look at the visible Notepad window."}],
+                temperature=0, max_tokens=100, allow_desktop_actions=True,
+                allow_computer_use=True, allow_screen_vision=False,
+            )
+        self.assertFalse(did_act)
+        self.assertIn("Notepad", reply)
+        list_windows.assert_called_once()
+
+    def test_missing_windows_automation_dependency_returns_a_clear_error(self):
+        with patch.object(computer_use.os, "name", "nt"), patch.dict(sys.modules, {"pywinauto": None}):
+            with self.assertRaisesRegex(RuntimeError, "UI Automation is not installed"):
+                computer_use._windows()
+
+    def test_web_browser_skill_uses_the_registered_url_navigation_action(self):
+        client = FakeClient([
+            completion(calls=[tool_call("observe_screen", {})]),
+            completion(calls=[tool_call("computer_action", {
+                "action": "open_url", "text": "https://example.com",
+            }, "call-2")]),
+            completion("The requested example page is open."),
+        ])
+        with patch("computer_use.observe_screen", return_value={"active_window": "Google Chrome", "controls": []}), \
+                patch("computer_use.computer_action", return_value={"success": True, "action": "open_url"}) as action:
+            reply, did_act = backend.create_computer_assisted_reply(
+                client, model="test-model", messages=[{"role": "user", "content": "Navigate to https://example.com in Chrome."}],
+                temperature=0, max_tokens=100, allow_desktop_actions=True,
+                allow_computer_use=True, allow_screen_vision=False,
+            )
+        self.assertTrue(did_act)
+        self.assertIn("example page is open", reply)
+        self.assertEqual(action.call_args.args[0], "open_url")
+        self.assertEqual(action.call_args.kwargs["text"], "https://example.com")
+
+    def test_spotify_skill_uses_media_controls_only_after_observing_the_app(self):
+        client = FakeClient([
+            completion(calls=[tool_call("observe_screen", {})]),
+            completion(calls=[tool_call("computer_action", {"action": "media_next"}, "call-2")]),
+            completion("Spotify moved to the next track."),
+        ])
+        with patch("computer_use.observe_screen", return_value={"active_window": "Spotify", "controls": []}) as observe, \
+                patch("computer_use.computer_action", return_value={"success": True, "action": "media_next"}) as action:
+            reply, did_act = backend.create_computer_assisted_reply(
+                client, model="test-model", messages=[{"role": "user", "content": "Skip to the next track in Spotify."}],
+                temperature=0, max_tokens=100, allow_desktop_actions=True,
+                allow_computer_use=True, allow_screen_vision=False,
+            )
+        self.assertTrue(did_act)
+        self.assertIn("next track", reply)
+        observe.assert_called_once()
+        self.assertEqual(action.call_args.args[0], "media_next")
 
     def test_same_mutating_action_is_not_repeated_within_a_task(self):
         click = tool_call("computer_action", {"action": "click_control", "target": "Play"})

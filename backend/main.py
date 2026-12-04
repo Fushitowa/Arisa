@@ -4,6 +4,7 @@ import base64
 import ctypes
 import json
 import hmac
+import logging
 import random
 import re
 import shutil
@@ -23,6 +24,7 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFil
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
+from skill_loader import discover_skills
 
 load_dotenv(os.getenv("ARISA_ENV_FILE", str(Path(__file__).parent / ".env")))
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(Path(__file__).parent / "lizz.db")))
@@ -79,18 +81,24 @@ DESKTOP_PROCESS_NAMES = {
     "notepad": ("Notepad.exe",),
     "file_explorer": ("explorer.exe",),
 }
-DESKTOP_SKILL_PATH = Path(__file__).parent / "skills" / "desktop-app-launcher" / "SKILL.md"
+COMPUTER_SKILLS_DIRECTORY = Path(__file__).parent / "skills"
+COMPUTER_SKILLS = discover_skills(COMPUTER_SKILLS_DIRECTORY)
+
+
+def discover_computer_skills() -> dict[str, Path]:
+    """Return validated skill entry points, including nested skill folders."""
+    return {name: skill.path for name, skill in COMPUTER_SKILLS.items()}
 
 
 def load_desktop_skill() -> str:
     """Load the desktop-controller skill instructions from the shipped backend resources."""
-    try:
-        return DESKTOP_SKILL_PATH.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        # Tool allowlists and argument validation remain enforced in code if documentation
-        # cannot be read; surface the packaging/integration problem in backend logs.
-        print(f"Desktop Application Controller skill could not be loaded: {exc}")
-        return ""
+    skill = COMPUTER_SKILLS.get("desktop-app-launcher")
+    if skill:
+        return skill.instructions
+    logging.getLogger(__name__).error(
+        "The Desktop Application Controller skill is unavailable; the backend allowlist remains enforced."
+    )
+    return ""
 
 
 DESKTOP_SKILL_INSTRUCTIONS = load_desktop_skill()
@@ -124,22 +132,51 @@ DESKTOP_TOOL = {
     },
 }
 COMPUTER_TOOLS = [
-    {"type": "function", "function": {"name": "observe_screen", "description": "Inspect accessible controls in the active Windows application after the user requests screen-aware help or computer interaction. Do not request or send screenshot images through this tool; screenshot images require local preview and explicit approval through Arisa's screenshot-sharing interface.", "parameters": {"type": "object", "properties": {"include_screenshot": {"type": "boolean"}}, "additionalProperties": False}}},
-    {"type": "function", "function": {"name": "list_windows", "description": "List visible application windows when needed to choose or verify an application window.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
-    {"type": "function", "function": {"name": "computer_action", "description": "Interact with a currently observed foreground window using a named UI control (single, double, or right click; or move the cursor), fresh screenshot-grounded coordinates, safe typing, a restricted shortcut, scrolling, waiting, window focus, or an http(s) URL. Spotify media controls are accepted only when a Spotify window is active. Never send or submit messages/forms, purchase, delete files, change security settings, or overwrite existing content. Inspect after actions to verify.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["click_control", "double_click_control", "right_click_control", "move_to_control", "click_coordinates", "type_text", "press_keys", "scroll", "wait", "focus_window", "open_url", "media_play_pause", "media_next", "media_previous", "volume_up", "volume_down"]}, "target": {"type": "string"}, "text": {"type": "string"}, "keys": {"type": "string"}, "direction": {"type": "string", "enum": ["up", "down"]}, "amount": {"type": "integer", "minimum": 1, "maximum": 10}}, "required": ["action"], "additionalProperties": False}}},
+    {
+        "type": "function",
+        "function": {
+            "name": "observe_screen",
+            "description": "Inspect accessible controls in the active Windows application. This tool returns text only; screenshots use the separate local preview and explicit approval flow.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_windows",
+            "description": "List visible application windows when needed to choose or verify an application window.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "computer_action",
+            "description": (
+                "Interact with the currently observed foreground window using a uniquely named visible UI control, "
+                "safe text entry, a restricted shortcut, scrolling, waiting, window focus, or an http(s) URL. "
+                "Spotify media controls require an active Spotify window. Never send or submit messages/forms, "
+                "purchase, delete files, change security settings, or overwrite existing content. Inspect after actions."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["click_control", "double_click_control", "right_click_control", "move_to_control", "type_text", "press_keys", "scroll", "wait", "focus_window", "open_url", "media_play_pause", "media_next", "media_previous", "volume_up", "volume_down"],
+                    },
+                    "target": {"type": "string"},
+                    "text": {"type": "string"},
+                    "keys": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["up", "down"]},
+                    "amount": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["action"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
-COMPUTER_SKILLS_DIRECTORY = Path(__file__).parent / "skills"
-
-
-def discover_computer_skills() -> dict[str, Path]:
-    """Discover shipped skill folders from their SKILL.md entry points."""
-    return {
-        path.parent.name: path
-        for path in sorted(COMPUTER_SKILLS_DIRECTORY.glob("*/SKILL.md"))
-        if path.is_file()
-    }
-
-
 COMPUTER_SKILL_PATHS = discover_computer_skills()
 
 
@@ -149,24 +186,18 @@ def computer_skill_context(message: Optional[str] = None) -> str:
     else:
         text = message.casefold()
         selected = {"computer-use"}
-        if re.search(r"\b(screen|display|what.*see|look at|screenshot|visible|window|button|error)\b", text):
-            selected.add("screen-perception")
-        if re.search(r"\b(browser|chrome|brave|website|webpage|search|youtube|internet|tab|url)\b", text):
-            selected.add("web-browser")
-        if re.search(r"\b(notepad|editor|document|text file|write|type|save|letter|program|code)\b", text):
-            selected.add("text-editor")
-        if re.search(r"\b(spotify|music|song|playlist|artist|album|play|pause|skip|volume)\b", text):
-            selected.add("spotify-controller")
         # Screen inspection is a prerequisite for reliable UI automation.
         selected.add("screen-perception")
+        for skill_name, skill in COMPUTER_SKILLS.items():
+            if skill_name in {"computer-use", "screen-perception", "desktop-app-launcher"}:
+                continue
+            if any(re.search(rf"\b{re.escape(term)}\b", text) for term in skill.activation):
+                selected.add(skill_name)
     parts = []
-    for skill_name, skill_path in COMPUTER_SKILL_PATHS.items():
-        if skill_name not in selected:
-            continue
-        try:
-            parts.append(skill_path.read_text(encoding="utf-8").strip())
-        except OSError as exc:
-            print(f"Arisa {skill_name} skill could not be loaded: {exc}")
+    for skill_name in sorted(selected):
+        skill = COMPUTER_SKILLS.get(skill_name)
+        if skill:
+            parts.append(skill.instructions)
     return "\n\n".join(parts)
 
 
@@ -367,7 +398,7 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE   = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 ELEVENLABS_MODEL   = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
 
-app = FastAPI(title="Arisa AI API", version="0.2.2")
+app = FastAPI(title="Arisa AI API", version="0.2.3")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -1719,6 +1750,8 @@ def health():
         "voice_model": VOICE_MODEL,
         "tts_provider": TTS_PROVIDER,
         "tts_voice": EDGE_TTS_VOICE if TTS_PROVIDER == "edge" else ELEVENLABS_VOICE,
+        "skills_loaded": sorted(COMPUTER_SKILLS),
+        "skill_load_errors": COMPUTER_SKILLS.errors,
     }
 
 

@@ -1,6 +1,7 @@
 ---
 name: desktop-app-launcher
 description: Open supported desktop apps or gracefully close their visible windows on a clear user request.
+activation: open, launch, start, close, exit, quit
 ---
 
 # Desktop Application Controller
@@ -75,6 +76,14 @@ If the app is not running, report that instead of claiming it was closed. If Win
 - Ask which application the user means when several supported apps could match a generic reference such as “my editor.”
 - For an unsupported app, explain that it is not in Arisa's supported app list. Never substitute a different app without asking.
 - A statement that an app is running does not authorize closing it; the user must request an operation.
+
+## Available Tool and Dependencies
+
+Use only the registered `manage_desktop_application` tool. Its application IDs and aliases come from the backend registry in `backend/main.py`; actual opening and graceful visible-window closing are implemented there. This skill does not call a shell, arbitrary process API, or external service.
+
+## Expected Results and Errors
+
+The tool returns a result for launch, already-open, closed, ambiguous, unsupported, or unverified operations. Repeat that result accurately. If Windows cannot inspect or verify the app, explain that the operation was not confirmed and ask the user to handle it directly if needed.
 
 ## Examples
 

@@ -122,6 +122,10 @@ Arisa will not send or submit messages and forms, make purchases, delete files, 
 
 Desktop interaction is Windows-only. Accessibility coverage depends on the application, and browser content that Windows UI Automation cannot expose may require screenshot sharing. The Spotify integration uses the desktop interface and Windows media keys; no Spotify API credentials are configured.
 
+## Skill System
+
+Arisa loads six prompt skills from `backend/skills`: Desktop Application Controller, Computer Use, Screen Perception, Web Browser, Text Editor, and Spotify Controller. Skills provide task-specific instructions; execution is handled by the shared, permission-gated tools in `backend/main.py` and `backend/computer_use.py`. Their front matter declares an ID, description, and comma-separated activation phrases. The loader validates those fields and the Markdown heading, discovers nested `SKILL.md` files, and logs invalid entries without preventing valid skills from loading. Screenshots stay on the separate preview-and-approval path.
+
 The Windows interaction dependencies are listed in `backend/requirements.txt`. Before launching a development build or packaging a new installer, I run:
 
 ```powershell
