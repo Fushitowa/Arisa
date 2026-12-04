@@ -13,6 +13,7 @@ Arisa can hold voice and text conversations, listen for an offline wake phrase, 
 - Perceive the screen and interact with keyboard and mouse controls only after I enable it
 - Navigate supported websites, write in Notepad, and control Spotify through separate skills
 - Store conversation history, memories, and tasks in SQLite
+- Adapt Arisa's conversational tone to clear emotional cues, with temporary per-chat states
 - Keep my protected creator identity separate from editable personal memories
 - Read bounded excerpts from uploaded PDF, TXT, and Markdown documents
 - Stream voice replies through a configured device or online speech provider
@@ -90,6 +91,10 @@ Voice activation settings are saved between launches. Listener errors appear in 
 During a conversation, voice messages use the `/api/arisa/voice` endpoint for transcription and AI replies. Voice replies use my configured speech provider. Microsoft Aria neural speech is the default.
 
 I can optionally enable ElevenLabs for streamed speech. To use it, I set `ELEVENLABS_API_KEY` and `TTS_PROVIDER=elevenlabs` in `backend/.env` during development or in `%APPDATA%\arisa-ai\backend.env` after installation. I also use `ELEVENLABS_VOICE_ID` to change the voice. ElevenLabs may use account credits. If voice generation fails, Arisa falls back to a built-in device voice.
+
+## Emotional Behavior
+
+Arisa can adjust her tone when a conversation includes clear kindness, sadness, frustration, an apology, or disrespect directed at her. The state is temporary and local to that conversation: respectful turns gradually return it toward neutral, apologies reset it, and inactive states expire after 12 hours. Fictional roleplay, reported insults, harmless jokes, and ordinary criticism should not be treated as personal attacks. Arisa can set respectful boundaries while remaining helpful; she does not insult, guilt, or pressure the user.
 
 ## Desktop App Launching
 

@@ -367,7 +367,7 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE   = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 ELEVENLABS_MODEL   = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
 
-app = FastAPI(title="Arisa AI API", version="0.1.0")
+app = FastAPI(title="Arisa AI API", version="0.2.2")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -407,6 +407,7 @@ def initialize():
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS conversation_emotions (conversation_id TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'neutral', intensity INTEGER NOT NULL DEFAULT 0, disrespect_streak INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, content TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, filename TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -1325,9 +1326,14 @@ async def _stream_voice_reply(
     action_result: Optional[str],
     desktop_mode: bool,
     max_tokens: int,
+    emotional_state: str = "neutral",
 ):
     """Stream complete speech chunks and continue generations stopped by limits or interruptions."""
-    yield _voice_sse("transcript", {"user_transcript": user_text, "conversation_id": conversation_id})
+    yield _voice_sse("transcript", {
+        "user_transcript": user_text,
+        "conversation_id": conversation_id,
+        "emotional_state": emotional_state,
+    })
     spoken_parts = []
 
     async def emit_sentence(text: str):
@@ -1479,7 +1485,11 @@ async def _stream_voice_reply(
                 (str(uuid.uuid4()), conversation_id, "assistant", reply, timestamp),
             )
             conn.execute("UPDATE conversations SET updated_at=? WHERE id=?", (timestamp, conversation_id))
-        yield _voice_sse("done", {"reply": reply, "desktop_action": did_desktop_action})
+        yield _voice_sse("done", {
+            "reply": reply,
+            "desktop_action": did_desktop_action,
+            "emotional_state": emotional_state,
+        })
     except Exception as exc:
         yield _voice_sse("error", {"detail": f"Voice processing failed: {str(exc)[:240]}"})
     finally:
@@ -1507,7 +1517,170 @@ ARISA_PERSONALITY = (
 )
 
 
-def voice_system_context(conn, user_message: str) -> str:
+def detect_emotional_event(message: str, recent_user_messages=()) -> Optional[str]:
+    """Recognize clear conversational cues without treating ordinary criticism as disrespect."""
+    text = re.sub(r"\s+", " ", (message or "").casefold()).strip()
+    if not text:
+        return None
+
+    roleplay_markers = re.compile(
+        r"\b(?:role[ -]?play(?:ing)?|fictional(?: scene| story)?|in character|for (?:a|the) story|"
+        r"write (?:a|the) scene|my character|dialogue|pretend (?:we|you|i)\b)\b"
+    )
+    if roleplay_markers.search(text) or any(roleplay_markers.search(str(item).casefold()) for item in list(recent_user_messages)[-6:]):
+        return None
+
+    # Do not mistake quoted dialogue or a reported insult for a remark aimed at Arisa.
+    text = re.sub(
+        r"\b(?:my friend|someone|the character|the user|the quote|this line)\s+"
+        r"(?:said|says|wrote|calls?|called)\b[^.!?]*(?:[.!?]|$)",
+        " ",
+        text,
+    ).strip()
+
+    apology = re.search(
+        r"^(?:arisa[, :]\s*)?(?:i apologize|my bad|i was wrong|that was rude of me|"
+        r"i shouldn'?t have (?:said|spoken|talked))\b|"
+        r"^(?:arisa[, :]\s*)?i'?m sorry(?:\s+for being (?:rude|mean|disrespectful)|"
+        r"\s+for what i said|\s+to you|[, ]+i was rude|[, ]+that was uncalled for|[.!]?$)",
+        text,
+    )
+    if apology:
+        return "apology"
+
+    playful = bool(re.search(r"\b(?:just joking|just kidding|kidding|harmless joke|teasing you kindly)\b", text))
+    severe_insult = re.search(
+        r"\b(?:fuck you|shut up|stfu|i hate you|i hate arisa|you suck|you don'?t know anything|you are worthless|you'?re worthless|"
+        r"you are useless|you'?re useless|you are pathetic|you'?re pathetic|you are trash|you'?re trash|"
+        r"you are garbage|you'?re garbage|stupid ai|idiot ai|worthless ai|moron ai)\b",
+        text,
+    )
+    direct_insult = re.search(
+        r"\b(?:you(?:'re| are| sound like| act like)|arisa(?:,? you)?(?:'re| are))\s+(?:a\s+)?"
+        r"(?:stupid|idiot|useless|worthless|dumb|moron|pathetic|incompetent|trash|garbage|brain[- ]?dead)\b",
+        text,
+    )
+    threat = re.search(r"\b(?:i will|i'?ll|going to)\s+(?:hurt|kill|destroy|attack)\s+(?:you|arisa)\b", text)
+    rude_command = re.search(r"\b(?:don't|do not) be (?:stupid|dumb|an idiot|a moron)\b", text)
+    if threat or ((severe_insult or rude_command or direct_insult) and not playful):
+        return "disrespect"
+
+    if re.search(r"\b(?:i don't care what you think|your input doesn't matter|nobody asked you|i don't respect you)\b", text):
+        return "dismissal"
+
+    if re.search(r"\b(?:yeah right|what a great job|great job,? you (?:broke|ruined|failed)|"
+                 r"wow,? (?:great|amazing) job.{0,35}\b(?:wrong|broken|failed|not)\b)\b", text):
+        return "frustration"
+
+    if re.search(
+        r"\b(?:i appreciate (?:you|your help)|thank you|thanks(?:,? arisa)?|you did a great job|"
+        r"you'?re (?:great|amazing|wonderful|helpful|kind)|good job|nice work|that helped a lot|"
+        r"i'?m grateful)\b",
+        text,
+    ):
+        return "kindness"
+
+    if re.search(r"\b(?:heartbroken|grieving|someone i love died|my (?:dog|cat|pet|friend|family member) died|lost (?:my|a) (?:friend|family member|pet)|i feel (?:sad|lonely|devastated))\b", text):
+        return "sadness"
+    if re.search(r"\b(?:i'?m|i am|i feel|i'?ve been|i have been)\s+(?:overwhelmed|worried|scared|anxious|stressed|having a hard time|struggling)\b|\bthat sounds (?:hard|difficult)\b", text):
+        return "distress"
+    if re.search(r"\b(?:i'?m|i am|this is|that was)\s+(?:frustrated|frustrating|disappointed|upset|annoyed)\b|\bthat (?:didn'?t|doesn'?t) answer my question\b", text):
+        return "frustration"
+    return None
+
+
+def transition_emotional_state(
+    state: str,
+    intensity: int,
+    disrespect_streak: int,
+    event: Optional[str],
+    *,
+    severe: bool = False,
+) -> tuple[str, int, int]:
+    """Apply a short-lived, conversation-local emotional transition."""
+    if event == "disrespect":
+        streak = min(4, max(0, disrespect_streak) + 1)
+        if severe or streak >= 2:
+            return "angry", 3, streak
+        return "annoyed", 2, streak
+    if event == "apology":
+        return "neutral", 0, 0
+    if event == "kindness":
+        return ("neutral", 0, 0) if state in {"angry", "annoyed", "disappointed"} else ("happy", 1, 0)
+    if event == "dismissal":
+        streak = min(4, max(0, disrespect_streak) + 1)
+        return ("angry", 3, streak) if streak >= 2 else ("disappointed", 2, streak)
+    if event == "sadness":
+        return "sad", 2, 0
+    if event in {"distress", "frustration"}:
+        return "concerned", 2, 0
+
+    remaining = max(0, min(3, intensity) - 1)
+    if remaining == 0:
+        return "neutral", 0, max(0, disrespect_streak - 1)
+    return state, remaining, max(0, disrespect_streak - 1)
+
+
+def update_conversation_emotion(conn, conversation_id: str, message: str, recent_user_messages=()) -> dict:
+    event = detect_emotional_event(message, recent_user_messages)
+    row = conn.execute(
+        "SELECT state, intensity, disrespect_streak, updated_at FROM conversation_emotions WHERE conversation_id=?",
+        (conversation_id,),
+    ).fetchone()
+    current = {"state": "neutral", "intensity": 0, "disrespect_streak": 0}
+    if row:
+        try:
+            last_updated = datetime.fromisoformat(row["updated_at"])
+            if last_updated.tzinfo is None:
+                last_updated = last_updated.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) - last_updated <= timedelta(hours=12):
+                current = row
+        except (TypeError, ValueError):
+            pass
+    state, intensity, streak = transition_emotional_state(
+        current["state"], current["intensity"], current["disrespect_streak"], event,
+        severe=bool(re.search(r"\b(?:fuck you|shut up|stfu|i hate you|kill you|hurt you|destroy you|you suck|worthless|pathetic)\b", (message or "").casefold())),
+    )
+    conn.execute(
+        "INSERT INTO conversation_emotions (conversation_id,state,intensity,disrespect_streak,updated_at) "
+        "VALUES (?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET "
+        "state=excluded.state,intensity=excluded.intensity,disrespect_streak=excluded.disrespect_streak,updated_at=excluded.updated_at",
+        (conversation_id, state, intensity, streak, now()),
+    )
+    return {"state": state, "intensity": intensity, "event": event}
+
+
+def emotional_behavior_context(emotion: dict) -> str:
+    state = emotion.get("state", "neutral")
+    event = emotion.get("event")
+    event_guidance = {
+        "disrespect": "The latest message was directed disrespect. Respond seriously and firmly, briefly name the boundary, then remain helpful. If this is a repeated pattern, keep the boundary clear without escalating.",
+        "dismissal": "The latest message dismissed Arisa directly. Sound disappointed and more direct, state the concern briefly, and stay open to respectful conversation.",
+        "apology": "The user apologized or is repairing a misunderstanding. Acknowledge it simply, accept the reset, and continue without guilt or scorekeeping.",
+        "kindness": "The user showed appreciation or kindness. Respond warmly and naturally without overdoing it.",
+        "sadness": "The user shared sadness or a painful loss. Be gentle, attentive, and supportive; do not force optimism or claim human feelings.",
+        "distress": "The user described distress. Respond with care, listen to what they need, and offer practical support where appropriate.",
+        "frustration": "The user expressed frustration or disappointment. Acknowledge the problem, take useful responsibility if Arisa made an error, and focus on fixing it rather than getting defensive.",
+    }.get(event, "No strong emotional event was detected in this turn; respond naturally to the actual topic.")
+    state_style = {
+        "neutral": "Use Arisa's usual warm, thoughtful style.",
+        "happy": "Let the wording sound a little more cheerful and appreciative.",
+        "annoyed": "Be more direct and less bubbly. A short, calm boundary is appropriate; do not insult the user.",
+        "angry": "Use a firm, serious tone and state the boundary plainly. Do not threaten, shame, insult, or withhold useful help.",
+        "disappointed": "Sound calm and serious, explain the concern plainly, and stay open to repair.",
+        "sad": "Use gentle, quieter wording and acknowledge the difficulty without dramatizing it.",
+        "concerned": "Be attentive and supportive, with practical care rather than exaggerated emotion.",
+    }.get(state, "Use Arisa's usual warm, thoughtful style.")
+    return (
+        "\n\nTemporary conversation emotion: " + state + f" (intensity {emotion.get('intensity', 0)}/3). "
+        "This is a temporary AI personality style, not a claim of biological or human feelings. "
+        "It belongs only to this conversation and must not become a permanent judgment about the user. "
+        + event_guidance + " " + state_style + " Always answer the user's actual request when safe; "
+        "never guilt the user, retaliate, use emotional pressure, or make the conversation about Arisa unnecessarily."
+    )
+
+
+def voice_system_context(conn, user_message: str, emotion: Optional[dict] = None) -> str:
     return (
         ARISA_PERSONALITY
         + "\n\n"
@@ -1525,6 +1698,7 @@ def voice_system_context(conn, user_message: str) -> str:
         + MEMORY_TRUTH_RULE
         + "\n\n"
         + memory_context(conn, user_message)
+        + ("\n\n" + emotional_behavior_context(emotion) if emotion else "")
     )
 
 
@@ -1586,6 +1760,8 @@ def chat(body: ChatRequest, x_arisa_computer_token: Optional[str] = Header(None)
                 title = body.message.strip().replace("\n", " ")[:58]
                 conn.execute("INSERT INTO conversations VALUES(?,?,?,?)", (conversation_id, title, now(), now()))
             prior = conn.execute("SELECT role,content FROM messages WHERE conversation_id=? ORDER BY created_at", (conversation_id,)).fetchall()
+            recent_user_messages = [row["content"] for row in prior if row["role"] == "user"][-6:]
+            emotion = update_conversation_emotion(conn, conversation_id, body.message, recent_user_messages)
             docs = conn.execute("SELECT filename,content FROM documents ORDER BY created_at DESC LIMIT 8").fetchall()
             context = (
                 ARISA_PERSONALITY
@@ -1593,6 +1769,8 @@ def chat(body: ChatRequest, x_arisa_computer_token: Optional[str] = Header(None)
                 + live_philippine_clock_context()
                 + "\n\n"
                 + MEMORY_TRUTH_RULE
+                + "\n\n"
+                + emotional_behavior_context(emotion)
                 + "\n\n"
                 + desktop_skill_context()
                 + "\n\n"
@@ -1632,6 +1810,7 @@ def chat(body: ChatRequest, x_arisa_computer_token: Optional[str] = Header(None)
         return {
             "conversation_id": conversation_id,
             "reply": reply,
+            "emotional_state": emotion["state"],
             "desktop_action": bool(action_result) or model_desktop_action,
         }
     except HTTPException:
@@ -1660,6 +1839,7 @@ def get_chat(conversation_id: str):
 def delete_chat(conversation_id: str):
     with db() as conn:
         conn.execute("DELETE FROM messages WHERE conversation_id=?", (conversation_id,))
+        conn.execute("DELETE FROM conversation_emotions WHERE conversation_id=?", (conversation_id,))
         cursor = conn.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
         if not cursor.rowcount:
             raise HTTPException(404, "Conversation not found")
@@ -2084,6 +2264,8 @@ async def voice_chat(
                 "SELECT role,content FROM messages WHERE conversation_id=? ORDER BY created_at",
                 (conv_id,),
             ).fetchall()
+            recent_user_messages = [row["content"] for row in prior if row["role"] == "user"][-6:]
+            emotion = update_conversation_emotion(conn, conv_id, user_text, recent_user_messages)
             remembered = requested_memory(user_text)
             memory_was_saved = remembered is not None
             if remembered:
@@ -2091,7 +2273,7 @@ async def voice_chat(
                 save_memory(conn, remembered)
                 conn.commit()
 
-            sys_ctx = voice_system_context(conn, user_text)
+            sys_ctx = voice_system_context(conn, user_text, emotion)
             sys_ctx += "\n\n" + desktop_skill_context()
             if computer_allowed:
                 sys_ctx += "\n\n" + computer_skill_context(user_text) + "\n\n" + COMPUTER_ACTION_RULE
@@ -2120,6 +2302,7 @@ async def voice_chat(
                         action_result=action_result,
                         desktop_mode=desktop_mode,
                         max_tokens=VOICE_DETAIL_REPLY_TOKENS if detail_requested else VOICE_REPLY_TOKENS,
+                        emotional_state=emotion["state"],
                     ),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -2158,6 +2341,7 @@ async def voice_chat(
             "conversation_id": conv_id,
             "user_transcript": user_text,
             "arisa_reply": reply,
+            "emotional_state": emotion["state"],
             "desktop_action": bool(action_result) or model_desktop_action,
         }
 

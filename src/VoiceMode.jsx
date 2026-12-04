@@ -130,6 +130,14 @@ function removeToneLabel(text = '') {
   return text.replace(/^\s*\[Tone:\s*[^\]]+\]\s*/i, '').trim()
 }
 
+function expressionForEmotionalState(state, fallback = 'neutral') {
+  const expressions = {
+    neutral: 'neutral', happy: 'happy', annoyed: 'pouty', angry: 'angry',
+    disappointed: 'serious', sad: 'concerned', concerned: 'concerned',
+  }
+  return expressions[state] || fallback
+}
+
 export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   // ── UI state ──────────────────────────────────────────────────────────────
   const [orbState,        setOrbStateUI]      = useState('idle')
@@ -398,8 +406,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   }, [])
 
   // ── TTS playback ──────────────────────────────────────────────────────────
-  const playTTS = useCallback(async (text, immediate = false, { streamChunk = false, preparedAudio = null } = {}) => {
-    setArisaEmotion(inferArisaEmotion(text))
+  const playTTS = useCallback(async (text, immediate = false, { streamChunk = false, preparedAudio = null, emotion = '' } = {}) => {
+    setArisaEmotion(expressionForEmotionalState(emotion, inferArisaEmotion(text)))
     const spokenText = removeToneLabel(text)
     if (!spokenText) return
     const playback = { cancelled: false, cancel: null }
@@ -527,6 +535,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
     let cancelled = false
     let partialReply = ''
     let receivedSentence = false
+    let responseEmotion = 'neutral'
     let resolveSpeechComplete
     const speechComplete = new Promise(resolve => { resolveSpeechComplete = resolve })
 
@@ -576,7 +585,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       while (speechQueue.length && !cancelled) {
         const item = speechQueue.shift()
         prefetchNextSpeech()
-        await playTTS(item.text, false, { streamChunk: true, preparedAudio: item.audio })
+        await playTTS(item.text, false, { streamChunk: true, preparedAudio: item.audio, emotion: responseEmotion })
       }
       speechDraining = false
       finishResponse()
@@ -592,6 +601,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       if (event === 'transcript') {
         setTranscript(payload.user_transcript || '')
         convIdRef.current = payload.conversation_id || convIdRef.current
+        responseEmotion = payload.emotional_state || 'neutral'
+        setArisaEmotion(expressionForEmotionalState(responseEmotion))
         setStatusHint('Thinking…')
       } else if (event === 'sentence') {
         const sentence = String(payload.text || '').trim()
@@ -599,7 +610,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         receivedSentence = true
         partialReply = partialReply ? `${partialReply} ${sentence}` : sentence
         setReply(partialReply)
-        setArisaEmotion(inferArisaEmotion(partialReply))
+        setArisaEmotion(expressionForEmotionalState(responseEmotion, inferArisaEmotion(partialReply)))
         speechQueue.push({ text: sentence, audio: null })
         prefetchNextSpeech()
         void drainSpeechQueue()
@@ -607,7 +618,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         responseFinished = true
         const finalReply = payload.reply || partialReply
         setReply(finalReply)
-        setArisaEmotion(inferArisaEmotion(finalReply))
+        responseEmotion = payload.emotional_state || responseEmotion
+        setArisaEmotion(expressionForEmotionalState(responseEmotion, inferArisaEmotion(finalReply)))
         if (!receivedSentence && finalReply) {
           speechQueue.push({ text: finalReply, audio: null })
           prefetchNextSpeech()
@@ -642,9 +654,10 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         const data = await res.json()
         setTranscript(data.user_transcript || '')
         convIdRef.current = data.conversation_id || convIdRef.current
+        responseEmotion = data.emotional_state || 'neutral'
         const finalReply = data.arisa_reply || 'I could not complete that computer task.'
         setReply(finalReply)
-        setArisaEmotion(inferArisaEmotion(finalReply))
+        setArisaEmotion(expressionForEmotionalState(responseEmotion, inferArisaEmotion(finalReply)))
         responseFinished = true
         speechQueue.push({ text: finalReply, audio: null })
         void drainSpeechQueue()
@@ -1136,8 +1149,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       if (taskId && computerTaskRef.current !== taskId) return
       convIdRef.current = data.conversation_id
       setReply(data.reply)
-      setArisaEmotion(inferArisaEmotion(data.reply))
-      await playTTS(data.reply, data.desktop_action === true)
+      setArisaEmotion(expressionForEmotionalState(data.emotional_state, inferArisaEmotion(data.reply)))
+      await playTTS(data.reply, data.desktop_action === true, { emotion: data.emotional_state || '' })
     } catch (e) {
       setError(e.message || 'Could not send that message.')
     } finally {
