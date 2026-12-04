@@ -420,7 +420,7 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE   = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 ELEVENLABS_MODEL   = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
 
-app = FastAPI(title="Arisa AI API", version="0.2.4")
+app = FastAPI(title="Arisa AI API", version="0.2.5")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -1632,7 +1632,9 @@ async def _stream_voice_reply(
                     "temperature": 0.65,
                     "max_tokens": max_tokens,
                     "stream": True,
-                    "stream_options": {"include_usage": True},
+                    # The bundled Groq SDK does not expose stream_options as a
+                    # typed keyword; extra_body passes it through to the API.
+                    "extra_body": {"stream_options": {"include_usage": True}},
                 }
                 # GPT-OSS supports low/medium/high effort. Casual voice turns
                 # benefit from a quicker first spoken token; tool turns keep
