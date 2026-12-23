@@ -142,7 +142,10 @@
 .character-thinking { --character-glow: rgba(232,121,249,.27); }
 .character-thinking img { animation: character-think 2.3s ease-in-out infinite; }
 .character-speaking { --character-glow: rgba(110,231,183,.3); }
-.character-speaking img { animation: character-talk .42s ease-in-out infinite alternate; }
+.character-speaking img {
+  transform: scale(var(--audio-scale, 1));
+  transition: transform 45ms linear;
+}
 .character-speaking .character-aura {
   animation: none;
   transform: translate(-50%,-50%) scale(var(--audio-scale,1));
@@ -172,15 +175,15 @@
   backdrop-filter: blur(8px);
 }
 .character-voice-bars i {
+  animation: none;
+  height: calc(4px + var(--audio-level, 0) * 15px);
+  transition: height 45ms linear;
   width: 3px;
-  height: 6px;
   border-radius: 3px;
   background: #bcaaff;
-  animation: character-voice-bar .55s ease-in-out infinite alternate;
 }
-.character-voice-bars i:nth-child(2), .character-voice-bars i:nth-child(4) { animation-delay: .15s; }
-.character-voice-bars i:nth-child(3) { animation-delay: .3s; }
-.character-voice-bars i:nth-child(5) { animation-delay: .22s; }
+.character-voice-bars i:nth-child(2), .character-voice-bars i:nth-child(4) { transform: scaleY(.8); }
+.character-voice-bars i:nth-child(3) { transform: scaleY(1.15); }
 @keyframes character-breathe { 0%,100% { transform: translate(-50%,-50%) scale(.94); opacity: .65; } 50% { transform: translate(-50%,-50%) scale(1.08); opacity: 1; } }
 @keyframes character-listen-ring { 0% { transform: scale(.76); opacity: 0; } 35% { opacity: .45; } 100% { transform: scale(1.08); opacity: 0; } }
 @keyframes character-think { 0%,100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-4px) rotate(1deg); } }
@@ -188,7 +191,8 @@
 @keyframes character-voice-bar { from { height: 4px; } to { height: 17px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .character-speaking img { animation-duration: .8s; }
+  .character-speaking img { transform: none; transition: none; }
+  .character-voice-bars i { transition: none; }
 }
 
 .voice-state-label {

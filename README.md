@@ -1,5 +1,11 @@
 # Arisa AI
 
+## v0.4.0 — Voice, personality and expressions
+
+Phase 3 adds adaptive speech endpoint detection, filtered microphone recording, optional spoken interruptions, emotion-aware speech delivery and shared conversation styles. Voice and text can continue the same workspace conversation. Character animation follows the measured audio level and uses contextual expression variants.
+
+See [Phase 3 implementation notes](docs/ARISA_PHASE_3.md) for milestone coverage, setup and verification limits. Windows installer builds use `npm run desktop:dist`.
+
 ## v0.3.0 — Arisa Brain foundation
 
 Milestone 13 introduces a shared request preparation layer for text and voice. The Brain selects the configured conversation model, assembles existing context and history, and includes the existing chat document excerpts. Model generation, streaming and desktop tool execution continue through the existing services. See [Arisa Brain](docs/ARISA_BRAIN.md) for boundaries and extension guidance.

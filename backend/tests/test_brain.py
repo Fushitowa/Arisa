@@ -124,6 +124,15 @@ class BrainEndpointTests(unittest.TestCase):
             frames = asyncio.run(run())
         self.assertEqual(frames, ['event: done\ndata: {}\n\n'])
 
+    def test_personality_style_is_shared_by_chat_and_voice(self):
+        self.backend.set_personality(self.backend.PersonalityRequest(style="concise"))
+        with self.backend.db() as conn:
+            chat = self.backend.chat_system_context(conn, "Hello", {"state": "neutral"})
+            voice = self.backend.voice_system_context(conn, "Hello", {"state": "neutral"})
+        self.assertIn("Keep routine replies brief", chat)
+        self.assertIn("Keep routine replies brief", voice)
+        self.assertEqual(self.backend.get_personality()["style"], "concise")
+
 
 if __name__ == "__main__":
     unittest.main()

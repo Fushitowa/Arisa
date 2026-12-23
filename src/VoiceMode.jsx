@@ -1,11 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, MessageSquare, Mic, MicOff, RefreshCw, Send, Trash2, Volume2, X, Monitor, Shield, Upload } from 'lucide-react'
 import ArisaCharacter, { expressionForEmotionalState, inferArisaEmotion } from './ArisaCharacter'
+import { VoiceActivityDetector, rmsLevel, createFilteredRecordingStream, resemblesPlayback } from './voice/voiceActivity.js'
+import { systemDelivery, speechEmotion } from './voice/speechDelivery.js'
 
 const API              = '/api'
-const SILENCE_MS       = 450  // Start transcription promptly while preserving short pauses
-const SPEECH_START_MS  = 150  // Reject brief clicks while arming quickly
-const VAD_CALIBRATION_MS = 300 // Establish the room's noise level before adapting the voice gate
 
 function wakeDiagnosticSummary(event) {
   if (event.stage === 'listener_ready') return `Microphone stream open: ${event.device_name || 'default input'} · ${event.sample_rate || 16000} Hz`
@@ -88,7 +87,7 @@ function getSupportedMimeType() {
   }) || ''
 }
 
-function speakWithSystemVoice(text, playbackRef, playback) {
+function speakWithSystemVoice(text, playbackRef, playback, emotion = '') {
   const engine = window.speechSynthesis
   if (!engine || !window.SpeechSynthesisUtterance) {
     return Promise.reject(new Error('This device does not provide a built-in speech voice.'))
@@ -96,8 +95,9 @@ function speakWithSystemVoice(text, playbackRef, playback) {
   engine.cancel()
   const utterance = new SpeechSynthesisUtterance(text)
   utterance.lang = 'en-US'
-  utterance.rate = 0.94
-  utterance.pitch = 0.96
+  const delivery = systemDelivery(emotion)
+  utterance.rate = delivery.rate
+  utterance.pitch = delivery.pitch
   const voices = engine.getVoices()
   utterance.voice = voices.find(voice => /michelle|monica|serena|sonia|jane|hazel|susan/i.test(voice.name))
     || voices.find(voice => voice.lang?.toLowerCase().startsWith('en-us'))
@@ -130,7 +130,7 @@ function removeToneLabel(text = '') {
   return text.replace(/^\s*\[Tone:\s*[^\]]+\]\s*/i, '').trim()
 }
 
-export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
+export default function VoiceMode({ onSwitchToText, onConversationChange, initialConversationId = null, desktopMode = false }) {
   // ── UI state ──────────────────────────────────────────────────────────────
   const [orbState,        setOrbStateUI]      = useState('idle')
   const [transcript,      setTranscript]      = useState('')
@@ -144,6 +144,9 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   const [textBusy,        setTextBusy]        = useState(false)
   const [apiStatus,       setApiStatus]       = useState('checking')
   const [arisaEmotion,    setArisaEmotion]    = useState('ai-mode')
+  const [naturalBargeIn, setNaturalBargeIn] = useState(() => {
+    try { return localStorage.getItem('arisa-natural-barge-in') === 'true' } catch { return false }
+  })
   const [wakeStatus,      setWakeStatus]      = useState(null)
   const [wakeSettingsBusy,setWakeSettingsBusy]= useState(false)
   const [wakeDiagnosticsOpen, setWakeDiagnosticsOpen] = useState(false)
@@ -157,7 +160,10 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   // ── Refs (used inside callbacks to avoid stale closures) ─────────────────
   const orbStateRef    = useRef('idle')
   const sessionRef     = useRef(false)
-  const convIdRef      = useRef(null)
+  const convIdRef      = useRef(initialConversationId)
+  const filteredStreamRef = useRef(null)
+  const playbackTextRef = useRef('')
+  const processAudioRef = useRef(null)
   const recorderRef    = useRef(null)
   const chunksRef      = useRef([])
   const speechPlaybackRef = useRef(null)
@@ -376,8 +382,11 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   const _teardown = () => {
     if (silenceRafRef.current) cancelAnimationFrame(silenceRafRef.current)
     if (recorderRef.current?.state !== 'inactive') {
+      if (recorderRef.current) recorderRef.current.onstop = null
       try { recorderRef.current?.stop() } catch {}
     }
+    filteredStreamRef.current?.getTracks().forEach(t => t.stop())
+    filteredStreamRef.current = null
     streamRef.current?.getTracks().forEach(t => t.stop())
     cancelSpeechPlayback()
     if (audioCtxRef.current?.state !== 'closed') {
@@ -394,6 +403,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   const stopRecording = useCallback(() => {
     if (silenceRafRef.current) cancelAnimationFrame(silenceRafRef.current)
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+    filteredStreamRef.current?.getTracks().forEach(t => t.stop())
+    filteredStreamRef.current = null
     streamRef.current?.getTracks().forEach(t => t.stop())
     streamRef.current      = null
     micAnalyserRef.current = null
@@ -402,6 +413,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
 
   // ── TTS playback ──────────────────────────────────────────────────────────
   const playTTS = useCallback(async (text, immediate = false, { streamChunk = false, preparedAudio = null, emotion = '' } = {}) => {
+    playbackTextRef.current = text
+    emotion = speechEmotion(emotion, inferArisaEmotion(text))
     setArisaEmotion(expressionForEmotionalState(emotion, inferArisaEmotion(text)))
     const spokenText = removeToneLabel(text)
     if (!spokenText) return
@@ -410,7 +423,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       setStatusHint('Speaking…')
       setOrbState('speaking')
       try {
-        await speakWithSystemVoice(spokenText, speechPlaybackRef, playback)
+        await speakWithSystemVoice(spokenText, speechPlaybackRef, playback, emotion)
       } catch (e) {
         if (!playback.cancelled) setError(`Arisa couldn't speak the confirmation. ${e.message || ''}`.trim())
       } finally {
@@ -442,7 +455,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
     speechPlaybackRef.current = playback
     try {
       // Streamed replies can prefetch the next chunk while the current chunk plays.
-      const streamUrl = `${API}/arisa/tts/stream?text=${encodeURIComponent(spokenText)}`
+      const streamUrl = `${API}/arisa/tts/stream?text=${encodeURIComponent(spokenText)}&emotion=${encodeURIComponent(emotion)}`
       audio = preparedAudio || new Audio(streamUrl)
       audio.preload = 'auto'
       audioElRef.current = audio
@@ -487,7 +500,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         setSpeakerAnalyser(null)
         setStatusHint('Speaking with your device voice…')
         setOrbState('speaking')
-        await speakWithSystemVoice(spokenText, speechPlaybackRef, playback)
+          await speakWithSystemVoice(spokenText, speechPlaybackRef, playback, emotion)
       } catch (fallbackError) {
         if (!playback.cancelled) setError(`Arisa could not speak. ${e.message || 'TTS API failed.'} ${fallbackError.message || ''}`.trim())
       }
@@ -568,7 +581,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
     const prefetchNextSpeech = () => {
       const item = speechQueue[0]
       if (!speechDraining || !item || item.audio) return
-      const streamUrl = `${API}/arisa/tts/stream?text=${encodeURIComponent(removeToneLabel(item.text))}`
+      const streamUrl = `${API}/arisa/tts/stream?text=${encodeURIComponent(removeToneLabel(item.text))}&emotion=${encodeURIComponent(item.emotion || '')}`
       item.audio = new Audio(streamUrl)
       item.audio.preload = 'auto'
       item.audio.load()
@@ -596,6 +609,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       if (event === 'transcript') {
         setTranscript(payload.user_transcript || '')
         convIdRef.current = payload.conversation_id || convIdRef.current
+        if (payload.conversation_id) onConversationChange?.(payload.conversation_id)
         responseEmotion = payload.emotional_state || 'neutral'
         setArisaEmotion(expressionForEmotionalState(responseEmotion))
         setStatusHint('Thinking…')
@@ -605,7 +619,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         receivedSentence = true
         partialReply = partialReply ? `${partialReply} ${sentence}` : sentence
         setReply(partialReply)
-        speechQueue.push({ text: sentence, audio: null, emotion: responseEmotion })
+        speechQueue.push({ text: sentence, audio: null, emotion: speechEmotion(responseEmotion, inferArisaEmotion(sentence)) })
         prefetchNextSpeech()
         void drainSpeechQueue()
       } else if (event === 'done') {
@@ -651,6 +665,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         if (cancelled || (taskId && computerTaskRef.current !== taskId)) return
         setTranscript(data.user_transcript || '')
         convIdRef.current = data.conversation_id || convIdRef.current
+        if (data.conversation_id) onConversationChange?.(data.conversation_id)
         responseEmotion = data.emotional_state || 'neutral'
         const finalReply = data.arisa_reply || 'I could not complete that computer task.'
         setReply(finalReply)
@@ -698,6 +713,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       if (computerRequestRef.current === controller) computerRequestRef.current = null
     }
   }, [desktopMode, playTTS, computerSettings])
+
+  useEffect(() => { processAudioRef.current = processAudio }, [processAudio])
 
   // ── Start listening ───────────────────────────────────────────────────────
   const startListening = useCallback(async (trigger = 'user') => {
@@ -770,7 +787,9 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
 
       // MediaRecorder
       const mime = getSupportedMimeType()
-      const rec  = new MediaRecorder(stream, mime ? { mimeType: mime } : {})
+      const recordingStream = createFilteredRecordingStream(actx, src, stream)
+      filteredStreamRef.current = recordingStream === stream ? null : recordingStream
+      const rec  = new MediaRecorder(recordingStream, mime ? { mimeType: mime } : {})
       recorderRef.current = rec
       chunksRef.current   = []
 
@@ -785,68 +804,17 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       setSession(true)
       if (trigger === 'wake') window.arisaDesktop?.reportWakeDiagnostic?.('voice_listening_started')
 
-      // Estimate noise before speech starts, then freeze that baseline for the
-      // turn. A rolling baseline that follows louder sound can prevent silence
-      // detection from ever firing in a noisy room.
-      const startMs = Date.now()
-      let speechStart = null
-      let silenceStart = null
-      let hasHeardSpeech = false
-      let noiseFloor = 0.003
-      let speechLevel = 0
-      const noiseSamples = []
+      const startedAt = Date.now()
+      const detector = new VoiceActivityDetector()
       const timeBuf = new Float32Array(vadAnalyser.fftSize)
-
-      const updateNoiseFloor = () => {
-        if (!noiseSamples.length) return
-        const ordered = [...noiseSamples].sort((a, b) => a - b)
-        noiseFloor = ordered[Math.floor((ordered.length - 1) * 0.2)]
-      }
-
       const tick = () => {
         if (!micAnalyserRef.current) return
         vadAnalyser.getFloatTimeDomainData(timeBuf)
-        let energy = 0
-        for (const sample of timeBuf) energy += sample * sample
-        const rms = Math.sqrt(energy / timeBuf.length)
-
         const now = Date.now()
-        if (now - startMs >= MAX_RECORD_MS) { stopRecording(); return }
-
-        if (!hasHeardSpeech) {
-          noiseSamples.push(rms)
-          if (noiseSamples.length > 90) noiseSamples.shift()
-          updateNoiseFloor()
-        }
-        const speechThreshold = Math.max(0.006, noiseFloor * 1.55)
-
-        if (!hasHeardSpeech) {
-          if (now - startMs < VAD_CALIBRATION_MS) {
-            // Keep recording during calibration so the beginning of speech is
-            // preserved, then arm the detector as soon as calibration ends.
-            speechStart = rms >= Math.max(0.008, noiseFloor * 1.8) ? (speechStart || now) : null
-          } else if (rms >= speechThreshold) {
-            speechStart = speechStart || now
-            if (now - speechStart >= SPEECH_START_MS) {
-              hasHeardSpeech = true
-              speechLevel = rms
-              setStatusHint('I hear you — pause when you’re done…')
-            }
-          } else {
-            speechStart = null
-          }
-        } else {
-          const silenceThreshold = Math.max(noiseFloor * 1.3, speechLevel * 0.28)
-          if (rms < silenceThreshold) {
-          silenceStart = silenceStart || now
-          if (now - silenceStart >= SILENCE_MS) { stopRecording(); return }
-          } else {
-            silenceStart = null
-            // Track the user's recent speech level, but never let room noise
-            // raise the frozen noise baseline during this turn.
-            speechLevel = speechLevel * 0.85 + rms * 0.15
-          }
-        }
+        if (now - startedAt >= MAX_RECORD_MS) { stopRecording(); return }
+        const activity = detector.update(rmsLevel(timeBuf), now)
+        if (activity === 'speech-start') setStatusHint('I hear you — pause when you’re done…')
+        if (activity === 'speech-end') { stopRecording(); return }
         silenceRafRef.current = requestAnimationFrame(tick)
       }
       silenceRafRef.current = requestAnimationFrame(tick)
@@ -932,14 +900,16 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       try {
         const form = new FormData()
         form.append('file', blob, 'interruption.webm')
+        if (naturalBargeIn) form.append('allow_phrase', 'true')
         const response = await fetch(`${API}/arisa/interrupt-keyword`, {
           method: 'POST', body: form, signal: controller.signal,
         })
         if (!response.ok) return
         const result = await response.json()
         const keyword = normalizeInterruptionKeyword(result.keyword || '')
+        const phrase = naturalBargeIn && result.transcript && !resemblesPlayback(result.transcript, playbackTextRef.current)
         if (
-          keyword && current() && recorderGeneration === interruptionGenerationRef.current &&
+          (keyword || phrase) && current() && recorderGeneration === interruptionGenerationRef.current &&
           sessionRef.current && orbStateRef.current === 'speaking' && !interruptionTriggeredRef.current
         ) {
           interruptionTriggeredRef.current = true
@@ -951,7 +921,9 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
           setStatusHint('Interrupted — listening…')
           setOrbState('idle')
           setTimeout(() => {
-            if (sessionRef.current) startListeningRef.current?.()
+            if (!sessionRef.current) return
+            if (phrase && !keyword) void processAudioRef.current?.(blob)
+            else startListeningRef.current?.()
           }, 120)
         }
       } catch {
@@ -1032,8 +1004,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
             startCapture()
           }
         } else speechStartedAt = 0
-      } else if (now - captureStartedAt >= INTERRUPTION_MAX_UTTERANCE_MS) {
-        discardUntilSilence = true
+      } else if (now - captureStartedAt >= (naturalBargeIn ? 12000 : INTERRUPTION_MAX_UTTERANCE_MS)) {
+        discardUntilSilence = !naturalBargeIn
         interruptionInFlightRef.current = true
         if (activeRecorder?.state === 'recording') activeRecorder.stop()
       } else if (rms < threshold * 0.7) {
@@ -1090,7 +1062,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
     interruptionTriggeredRef.current = false
     void setup()
     return cleanup
-  }, [orbState, sessionOn])
+  }, [orbState, sessionOn, naturalBargeIn])
 
   useEffect(() => {
     if (apiStatus === 'ready' && pendingListenRef.current) {
@@ -1151,6 +1123,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       if (!response.ok) throw new Error(data.detail || 'Chat request failed.')
       if (taskId && computerTaskRef.current !== taskId) return
       convIdRef.current = data.conversation_id
+      if (data.conversation_id) onConversationChange?.(data.conversation_id)
       setReply(data.reply)
       setArisaEmotion(expressionForEmotionalState(data.emotional_state, inferArisaEmotion(data.reply)))
       await playTTS(data.reply, data.desktop_action === true, { emotion: data.emotional_state || '' })
@@ -1216,7 +1189,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
           <h2 className="voice-title">Talk with Arisa</h2>
         </div>
         <div className="voice-header-actions">
-          {!desktopMode && <button className="voice-pill-btn" onClick={onSwitchToText} title="Switch to text chat">
+          {!desktopMode && <button className="voice-pill-btn" onClick={() => onSwitchToText?.(convIdRef.current)} title="Switch to text chat">
             <MessageSquare size={14} /> Text mode
           </button>}
           {sessionOn && (
@@ -1274,6 +1247,14 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
 
       {/* Action buttons */}
       <div className="voice-controls">
+        <label className="voice-hint">
+          <input type="checkbox" checked={naturalBargeIn} onChange={event => {
+            const enabled = event.target.checked
+            setNaturalBargeIn(enabled)
+            try { localStorage.setItem('arisa-natural-barge-in', String(enabled)) } catch {}
+          }} /> Allow spoken interruptions
+          <span> · Sends detected speech for transcription</span>
+        </label>
         {orbState === 'idle' && !sessionOn && (
           <button className="voice-start-btn" onClick={startListening} disabled={apiStatus !== 'ready'}>
             <Mic size={18} /> {apiStatus === 'checking' ? 'Starting Arisa…' : apiStatus === 'unconfigured' ? 'Add Groq API key' : 'Start Voice Session'}

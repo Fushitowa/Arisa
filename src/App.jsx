@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowDown, ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FileText, FolderOpen, Menu, MessageSquare, Mic, MoreHorizontal, Paperclip, Plus, Search, Settings2, Sparkles, SquarePen, Sun, WandSparkles, X } from 'lucide-react'
 import VoiceMode from './VoiceMode.jsx'
+import PersonalitySettings from './voice/PersonalitySettings.jsx'
 
 const API = '/api'
 const starter = [
@@ -33,6 +34,7 @@ function WorkspaceApp() {
   const [modelConfig, setModelConfig] = useState(null)
   const [query, setQuery] = useState(''), [modal, setModal] = useState(''), [draft, setDraft] = useState(''), [editingMemoryId, setEditingMemoryId] = useState(null)
   const endRef = useRef(null), fileRef = useRef(null), inputRef = useRef(null)
+  const voiceChangedRef = useRef(false)
 
   useEffect(() => {
     refresh()
@@ -60,10 +62,10 @@ function WorkspaceApp() {
       setToast(`${field === 'chat_model' ? 'Chat' : 'Voice'} model updated`)
     } catch (e) { setToast(e.message || 'Could not save model settings') }
   }
-  function newChat() { setChatId(null); setMessages([]); setSection('Chat'); setTimeout(() => inputRef.current?.focus(), 50) }
+  function newChat() { voiceChangedRef.current = false; setChatId(null); setMessages([]); setSection('Chat'); setTimeout(() => inputRef.current?.focus(), 50) }
   async function openChat(id) {
     setSection('Chat')
-    try { const data = await fetch(`${API}/chats/${id}`).then(r => r.json()); setChatId(id); setMessages(data.messages || []) }
+    try { const data = await fetch(`${API}/chats/${id}`).then(r => r.json()); setChatId(id); setMessages(data.messages || []); voiceChangedRef.current = false }
     catch { setToast('Could not open this conversation. Start the API to load history.') }
   }
   async function send(text = input) {
@@ -105,7 +107,10 @@ function WorkspaceApp() {
       <div className="brand-row"><button className="brand" onClick={newChat}><span className="brand-mark"><img src="/arisa-icon.png" alt="" aria-hidden="true"/></span><span>Arisa<span className="brand-ai">AI</span></span></button><button className="icon-button collapse" aria-label="Close sidebar" onClick={() => setSidebar(false)}><ChevronLeft size={18}/></button></div>
       <button className="new-chat" onClick={newChat}><SquarePen size={16}/><span>New conversation</span><span className="shortcut">⌘ K</span></button>
       <div className="nav-group"><div className="nav-label">YOUR SPACE</div>
-        <Nav icon={MessageSquare} label="Chat" active={section === 'Chat'} onClick={() => setSection('Chat')}/>
+        <Nav icon={MessageSquare} label="Chat" active={section === 'Chat'} onClick={() => {
+          if (voiceChangedRef.current && chatId) void openChat(chatId)
+          else setSection('Chat')
+        }}/>
         <Nav icon={Mic} label="Voice" active={section === 'Voice'} onClick={() => setSection('Voice')}/>
         <Nav icon={FolderOpen} label="Documents" count={documents.length} active={section === 'Documents'} onClick={() => setSection('Documents')}/>
         <Nav icon={Check} label="Tasks" count={tasks.filter(t => !t.completed).length} active={section === 'Tasks'} onClick={() => setSection('Tasks')}/>
@@ -118,7 +123,14 @@ function WorkspaceApp() {
     </aside>}
     <main className="main-area">
       <header className="topbar">{!sidebar && <button className="icon-button" onClick={() => setSidebar(true)}><Menu size={18}/></button>}<div className="breadcrumb"><span>{section === 'Chat' ? 'Workspace' : 'Your space'}</span><ChevronRight size={14}/><strong>{section}</strong></div><div className="top-actions"><div className={`connection ${apiReady ? 'connected' : ''}`}><span className="status-dot"/>{apiReady ? 'AI ready' : 'Setup needed'}</div><button className="icon-button help-button" aria-label="Setup help" onClick={() => setModal('help')}><CircleHelp size={18}/></button></div></header>
-      {section === 'Voice' ? <VoiceMode onSwitchToText={() => { setSection('Chat'); setTimeout(() => inputRef.current?.focus(), 50) }} /> : section === 'Chat' ? <>
+      {section === 'Voice' ? <VoiceMode initialConversationId={chatId} onConversationChange={id => {
+        voiceChangedRef.current = true
+        setChatId(id)
+      }} onSwitchToText={id => {
+        if (id) void openChat(id)
+        else setSection('Chat')
+        setTimeout(() => inputRef.current?.focus(), 50)
+      }} /> : section === 'Chat' ? <>
         {messages.length === 0 ? <div className="welcome-wrap"><div className="welcome-content"><div className="welcome-icon"><span className="orbit orbit-one"/><span className="orbit orbit-two"/><Sparkles size={23}/></div><div className="eyebrow"><span className="eyebrow-line"/> YOUR THOUGHTFUL AI SPACE <span className="eyebrow-line"/></div><h1>A little more <span>clarity.</span><br/>A lot more <span>you.</span></h1><p className="welcome-sub">A place to think things through, make sense of the details,<br className="desktop-only"/> and find your next step.</p><div className="suggestion-grid">{starter.map(({icon: Icon,title,prompt})=><button key={title} className="suggestion" onClick={() => send(prompt)}><div className="suggestion-icon"><Icon size={17}/></div><div className="suggestion-copy"><strong>{title}</strong><span>{prompt}</span></div><ArrowUpRight size={15} className="suggestion-arrow"/></button>)}</div><div className="quiet-note"><span className="quiet-dot"/> Your conversations are yours. Start anywhere.</div></div><div className="welcome-orb orb-bg-one"/><div className="welcome-orb orb-bg-two"/></div> : <div className="conversation"><div className="messages">{messages.map((m,i)=><Message key={`${i}-${m.role}`} message={m} />)}{busy && <div className="assistant-row"><div className="assistant-avatar"><Sparkles size={14}/></div><div className="typing"><i/><i/><i/></div></div>}<div ref={endRef}/></div></div>}
         <div className={`composer-area ${messages.length ? 'composer-bottom' : ''}`}><div className="composer"><textarea ref={inputRef} rows={1} value={input} placeholder="Ask anything, or just start thinking out loud…" onChange={e => { setInput(e.target.value); e.target.style.height='auto'; e.target.style.height=`${Math.min(e.target.scrollHeight,144)}px` }} onKeyDown={e => { if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()} }} /><div className="composer-toolbar"><div className="composer-tools"><button className="tool-button" onClick={() => fileRef.current?.click()}><Paperclip size={16}/><span>Attach a file</span></button><input ref={fileRef} type="file" accept=".pdf,.txt,.md" hidden onChange={e => upload(e.target.files?.[0])}/><button className="tool-button model-button" onClick={() => setSection('Settings')} title="Change Arisa's models"><Sparkles size={14}/><span>{modelConfig?.settings?.chat_model?.split('/').pop() || 'Choose model'}</span><ChevronDown size={13}/></button></div><button className={`send-button ${input.trim() ? 'ready' : ''}`} onClick={() => send()} disabled={!input.trim() || busy} aria-label="Send message"><ArrowUp size={17}/></button></div></div><div className="composer-footnote">Arisa can make mistakes. Take a moment to check important details.</div></div>
       </> : <SectionPage section={section} memory={memory} creator={creator} tasks={tasks} documents={documents} modelConfig={modelConfig} onUpdateModel={updateModel} onRefreshModels={loadModelConfig} onAdd={() => { setModal(section === 'Tasks' ? 'task' : 'memory'); setDraft(''); setEditingMemoryId(null) }} onEditMemory={editMemory} onUpload={() => fileRef.current?.click()} onFile={upload} fileRef={fileRef} onRemove={remove} onComplete={completeTask} onSend={p => { setInput(p); setSection('Chat'); setTimeout(() => send(p), 30) }} />}
@@ -149,6 +161,7 @@ function SectionPage({section,memory,creator,tasks,documents,modelConfig,onUpdat
    return <div className="page-wrap"><div className="page-heading"><div className="page-kicker">PREFERENCES</div><h1>Your settings</h1><p>Choose which Groq model Arisa uses for text and voice replies.</p></div>
      {modelSelect('chat_model', modelConfig?.settings?.chat_model, 'Chat model', 'Used for text conversations and document questions.')}
      {modelSelect('voice_model', modelConfig?.settings?.voice_model, 'Voice model', 'Used after speech transcription to create Arisa’s spoken reply.')}
+     <PersonalitySettings />
      <div className="model-usage-card"><div className="model-usage-heading"><div><strong>Token usage</strong><p>{selectedChat || 'Selected chat model'}</p></div><button className="refresh-models" onClick={onRefreshModels}><Activity size={14}/> Refresh</button></div>
        {usage.daily_limit ? <><div className="model-usage-numbers"><span><strong>{(usage.estimated_daily_tokens_remaining || 0).toLocaleString()}</strong> estimated daily tokens left</span><span>{(usage.arisa_tokens_used_today || 0).toLocaleString()} / {(usage.daily_limit || 0).toLocaleString()} used</span></div><div className="model-usage-track"><i style={{width:`${usagePercent}%`}}/></div><p className="model-usage-note">Estimate from Arisa’s recorded usage today. Groq does not include other apps using your organization in this counter, so its dashboard is the source for your exact shared quota.</p>
          {usage.tokens_per_minute_remaining != null && <div className="model-minute-usage">Last provider report: {Number(usage.tokens_per_minute_remaining).toLocaleString()} of {Number(usage.tokens_per_minute_limit).toLocaleString()} tokens per minute remaining{usage.tokens_per_minute_resets_in ? ` · resets in ${usage.tokens_per_minute_resets_in}` : ''}.</div>}

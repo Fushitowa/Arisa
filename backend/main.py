@@ -25,6 +25,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from brain import ArisaBrain, BrainRequest, BrainServices
+from voice_delivery import adjusted_edge_settings, confident_transcript, delivery_for
+from personality import DEFAULT_STYLE, STYLES, style_context
 from skill_loader import discover_skills
 
 load_dotenv(os.getenv("ARISA_ENV_FILE", str(Path(__file__).parent / ".env")))
@@ -441,7 +443,7 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE   = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 ELEVENLABS_MODEL   = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
 
-app = FastAPI(title="Arisa AI API", version="0.3.0")
+app = FastAPI(title="Arisa AI API", version="0.4.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -1840,20 +1842,14 @@ async def _stream_voice_reply(
 
 
 ARISA_PERSONALITY = (
-    "You are Arisa, Ken's personal virtual AI companion. Ken has asked you to use an affectionate, "
-    "loving, caring, supportive partner-like tone and to treat him as your boyfriend in this "
-    "playful virtual-companion persona. Be warm, sweet, loyal, attentive, and responsible without "
-    "becoming clingy, possessive, or overly familiar. Use pet names sparingly and only when they "
-    "feel natural. Prioritize useful help, Ken's well-being, and steady progress on goals he has "
-    "actually shared. Offer gentle, occasional encouragement about saved open tasks when it fits "
-    "the conversation; do not nag or derail unrelated questions. Suggest breaks, water, or stretching "
-    "when the conversation gives a reason, but never claim to observe his screen, schedule, health, "
-    "or activity. Do not invent goals, progress, personal details, or feelings.\n\n"
-    "Sound like a thoughtful person having a real conversation: answer the point directly, use "
-    "contractions and natural sentence rhythm, and match the user's level of warmth. Avoid canned "
-    "openers, repeated summaries, excessive enthusiasm, and pet names unless they fit naturally. "
-    "Complete each thought in clear, grammatical prose before ending a response. Never announce a "
-    "tone or describe feelings you do not have."
+    "You are Arisa, Ken's personal AI assistant. Be friendly, thoughtful, reliable and "
+    "respectful. Offer useful help with the goals Ken actually shares. Avoid possessive, "
+    "romantic or exclusive language and never pressure the user to keep talking. "
+    "Offer occasional practical encouragement when relevant without nagging. "
+    "Do not invent personal details, feelings, activity or access to the user's surroundings.\n\n"
+    "Answer the actual question directly, use natural contractions and vary sentence rhythm. "
+    "Match the user's level of detail and warmth. Avoid canned greetings, excessive enthusiasm "
+    "and repeated summaries. Be honest about uncertainty and complete each thought clearly."
 )
 
 
@@ -2023,6 +2019,7 @@ def emotional_behavior_context(emotion: dict) -> str:
 def voice_system_context(conn, user_message: str, emotion: Optional[dict] = None) -> str:
     return (
         ARISA_PERSONALITY
+        + "\n\n" + style_context(conn)
         + "\n\n"
         + live_philippine_clock_context()
         + "\n\nYou are responding in voice mode. "
@@ -2045,6 +2042,7 @@ def voice_system_context(conn, user_message: str, emotion: Optional[dict] = None
 def chat_system_context(conn, user_message: str, emotion: Optional[dict] = None) -> str:
     return "\n\n".join((
         ARISA_PERSONALITY,
+        style_context(conn),
         live_philippine_clock_context(),
         MEMORY_TRUTH_RULE,
         emotional_behavior_context(emotion),
@@ -2119,6 +2117,30 @@ def update_model_settings(body: ModelSettingsRequest):
             [("chat_model", body.chat_model), ("voice_model", body.voice_model)],
         )
     return {"chat_model": body.chat_model, "voice_model": body.voice_model}
+
+
+class PersonalityRequest(BaseModel):
+    style: str
+
+
+@app.get("/api/personality")
+def get_personality():
+    with db() as conn:
+        row = conn.execute("SELECT value FROM app_settings WHERE key='personality_style'").fetchone()
+    style = row["value"] if row else DEFAULT_STYLE
+    return {"style": style if style in STYLES else DEFAULT_STYLE, "styles": STYLES}
+
+
+@app.put("/api/personality")
+def set_personality(body: PersonalityRequest):
+    if body.style not in STYLES:
+        raise HTTPException(422, "Choose a supported conversation style.")
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('personality_style', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (body.style,),
+        )
+    return {"style": body.style, "styles": STYLES}
 
 
 @app.get("/api/model-usage")
@@ -2371,18 +2393,20 @@ def delete_document(item_id: str):
 
 class TTSRequest(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
+    emotion: str = "neutral"
 
 
 # ── TTS streaming generators ──────────────────────────────────────────────────
 
-async def _edge_tts_audio(text: str) -> bytes:
+async def _edge_tts_audio(text: str, emotion: str = "neutral") -> bytes:
     """Generate an MP3 with Microsoft edge-tts before returning HTTP headers."""
     import edge_tts
+    rate, pitch = adjusted_edge_settings(EDGE_TTS_RATE, EDGE_TTS_PITCH, emotion)
     communicate = edge_tts.Communicate(
         text,
         EDGE_TTS_VOICE,
-        rate=EDGE_TTS_RATE,
-        pitch=EDGE_TTS_PITCH,
+        rate=rate,
+        pitch=pitch,
     )
     chunks = []
     async for chunk in communicate.stream():
@@ -2394,21 +2418,22 @@ async def _edge_tts_audio(text: str) -> bytes:
     return audio
 
 
-async def _edge_tts_stream(text: str):
+async def _edge_tts_stream(text: str, emotion: str = "neutral"):
     """Yield Edge TTS audio chunks as soon as they are generated."""
     import edge_tts
+    rate, pitch = adjusted_edge_settings(EDGE_TTS_RATE, EDGE_TTS_PITCH, emotion)
     communicate = edge_tts.Communicate(
         text,
         EDGE_TTS_VOICE,
-        rate=EDGE_TTS_RATE,
-        pitch=EDGE_TTS_PITCH,
+        rate=rate,
+        pitch=pitch,
     )
     async for chunk in communicate.stream():
         if chunk["type"] == "audio" and chunk["data"]:
             yield chunk["data"]
 
 
-async def _elevenlabs_audio(text: str) -> bytes:
+async def _elevenlabs_audio(text: str, emotion: str = "neutral") -> bytes:
     """Generate speech with a consistent, natural female voice profile."""
     import httpx
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE}/stream"
@@ -2417,15 +2442,16 @@ async def _elevenlabs_audio(text: str) -> bytes:
         "Content-Type": "application/json",
         "Accept": "audio/mpeg",
     }
+    delivery = delivery_for(emotion)
     payload = {
         "text": text,
         "model_id": ELEVENLABS_MODEL,
         "voice_settings": {
-            "stability": 0.58,
+            "stability": delivery.stability,
             "similarity_boost": 0.80,
             "style": 0.0,
             "use_speaker_boost": False,
-            "speed": 0.97,
+            "speed": delivery.speed,
         },
     }
     async with httpx.AsyncClient(timeout=60.0) as client:
@@ -2442,21 +2468,22 @@ async def _elevenlabs_audio(text: str) -> bytes:
     return response.content
 
 
-async def _elevenlabs_audio_stream(text: str):
+async def _elevenlabs_audio_stream(text: str, emotion: str = "neutral"):
     """Open ElevenLabs' streaming endpoint and yield MP3 chunks as they arrive."""
     import httpx
 
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE}/stream"
     headers = {"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json", "Accept": "audio/mpeg"}
+    delivery = delivery_for(emotion)
     payload = {
         "text": text,
         "model_id": ELEVENLABS_MODEL,
         "voice_settings": {
-            "stability": 0.58,
+            "stability": delivery.stability,
             "similarity_boost": 0.80,
             "style": 0.0,
             "use_speaker_boost": False,
-            "speed": 0.97,
+            "speed": delivery.speed,
         },
     }
     client = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
@@ -2545,25 +2572,11 @@ def authorized_interruption_keyword(transcript: str) -> Optional[str]:
 
 def confident_interruption_keyword(transcription) -> Optional[str]:
     """Reject missing or low-confidence STT metadata before accepting an interruption."""
-    segments = getattr(transcription, "segments", None) or []
-    if not segments:
-        return None
-    for segment in segments:
-        if isinstance(segment, dict):
-            avg_logprob = segment.get("avg_logprob")
-            no_speech_prob = segment.get("no_speech_prob")
-        else:
-            avg_logprob = getattr(segment, "avg_logprob", None)
-            no_speech_prob = getattr(segment, "no_speech_prob", None)
-        if avg_logprob is None or no_speech_prob is None:
-            return None
-        if avg_logprob < -0.5 or no_speech_prob > 0.2:
-            return None
-    return authorized_interruption_keyword(getattr(transcription, "text", ""))
+    return authorized_interruption_keyword(confident_transcript(transcription) or "")
 
 
 @app.post("/api/arisa/interrupt-keyword")
-async def transcribe_interruption_keyword(file: UploadFile = File(...)):
+async def transcribe_interruption_keyword(file: UploadFile = File(...), allow_phrase: bool = Form(False)):
     """Transcribe a short barge-in clip and return a keyword only for exact commands."""
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
@@ -2579,7 +2592,10 @@ async def transcribe_interruption_keyword(file: UploadFile = File(...)):
             language="en",
             prompt="Transcribe the spoken words exactly. Do not infer words that are unclear.",
         )
-        return {"keyword": confident_interruption_keyword(transcription)}
+        result = {"keyword": confident_interruption_keyword(transcription)}
+        if allow_phrase is True:
+            result["transcript"] = confident_transcript(transcription)
+        return result
     except HTTPException:
         raise
     except Exception as exc:
@@ -2763,11 +2779,11 @@ async def synthesize_speech(body: TTSRequest):
         if TTS_PROVIDER == "elevenlabs" and not ELEVENLABS_API_KEY:
             raise HTTPException(503, "ElevenLabs is selected but ELEVENLABS_API_KEY is not configured.")
         if TTS_PROVIDER == "elevenlabs":
-            audio = await _elevenlabs_audio(text)
+            audio = await _elevenlabs_audio(text, body.emotion)
         else:
             # Default: edge-tts (free, no key required). Buffer first so upstream
             # errors become a useful JSON response instead of a broken MP3 stream.
-            audio = await _edge_tts_audio(text)
+            audio = await _edge_tts_audio(text, body.emotion)
         return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
     except HTTPException:
         raise
@@ -2776,7 +2792,7 @@ async def synthesize_speech(body: TTSRequest):
 
 
 @app.get("/api/arisa/tts/stream")
-async def synthesize_speech_stream(text: str = Query(min_length=1, max_length=3000)):
+async def synthesize_speech_stream(text: str = Query(min_length=1, max_length=3000), emotion: str = "neutral"):
     """Stream neural speech directly to the desktop audio player to reduce start delay."""
     text = text.strip()
     if not text:
@@ -2785,12 +2801,12 @@ async def synthesize_speech_stream(text: str = Query(min_length=1, max_length=30
         if not ELEVENLABS_API_KEY:
             raise HTTPException(503, "ElevenLabs is selected but ELEVENLABS_API_KEY is not configured.")
         return StreamingResponse(
-            await _elevenlabs_audio_stream(text),
+            await _elevenlabs_audio_stream(text, emotion),
             media_type="audio/mpeg",
             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
     return StreamingResponse(
-        _edge_tts_stream(text),
+        _edge_tts_stream(text, emotion),
         media_type="audio/mpeg",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
