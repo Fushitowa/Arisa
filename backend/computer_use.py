@@ -11,11 +11,29 @@ import io
 import os
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 MAX_CONTROLS = 140
 MAX_TEXT = 240
 _last_observation: dict[str, Any] = {"at": 0.0, "handle": None, "controls": [], "has_screenshot": False}
+_task_observation: ContextVar[dict[str, Any] | None] = ContextVar("arisa_task_observation", default=None)
+
+
+@contextmanager
+def observation_scope():
+    """Keep observations independent for the lifetime of one computer task."""
+    token = _task_observation.set({})
+    try:
+        yield
+    finally:
+        _task_observation.reset(token)
+
+
+def _current_observation() -> dict[str, Any]:
+    scoped = _task_observation.get()
+    return _last_observation if scoped is None else scoped
 
 
 def _windows():
@@ -147,7 +165,11 @@ def observe_screen(include_screenshot: bool = False) -> dict[str, Any]:
     handle = int(window.handle)
     title = str(window.window_text() or "")[:200]
     controls = _control_records(window)
-    _last_observation = {"at": time.monotonic(), "handle": handle, "controls": controls, "title": title, "has_screenshot": include_screenshot}
+    observation = {"at": time.monotonic(), "handle": handle, "controls": controls, "title": title, "has_screenshot": include_screenshot}
+    if _task_observation.get() is None:
+        _last_observation = observation
+    else:
+        _task_observation.set(observation)
     result: dict[str, Any] = {
         "active_window": title or "Untitled window",
         "control_count": len(controls),
@@ -173,6 +195,7 @@ def list_windows() -> dict[str, Any]:
 
 
 def _require_fresh_observation():
+    _last_observation = _current_observation()
     if not _last_observation["handle"] or time.monotonic() - _last_observation["at"] > 90:
         raise RuntimeError("Inspect the active window immediately before interacting with it.")
     window = _windows().window(handle=_last_observation["handle"])
@@ -187,6 +210,7 @@ def _require_fresh_observation():
 
 def computer_action(action: str, *, target: str = "", text: str = "", keys: str = "", direction: str = "down", amount: int = 3) -> dict[str, Any]:
     """Perform a bounded action against the currently observed foreground window."""
+    _last_observation = _current_observation()
     if action == "wait":
         seconds = max(1, min(5, int(amount)))
         time.sleep(seconds)

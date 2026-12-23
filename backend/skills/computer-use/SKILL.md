@@ -31,6 +31,11 @@ If the target or action is ambiguous, ask before acting.
 5. Use `manage_desktop_application` for opening or closing an allowlisted application. Do not substitute a shell command.
 6. Stop after repeated failure, an unexpected prompt, or the bounded tool-loop limit; explain the result and ask how to proceed.
 
+The action tool returns a fresh text observation when available. Its verification status is
+`verified` for a matching focused window, `observed` when the current state was collected,
+or `unavailable` when observation failed. An observed state alone does not confirm that
+typing, clicking, navigation, or playback achieved the requested outcome. Report uncertainty.
+
 ## Available Tools and Dependencies
 
 - `observe_screen`, `list_windows`, and `computer_action` are implemented by `backend/computer_use.py` and registered in `backend/main.py`.
@@ -44,6 +49,8 @@ Report only actions confirmed by the tool result. If the action cannot be confir
 ## Error Handling
 
 If the UI Automation dependency, target window, or control is unavailable, use the returned error to explain the limitation. Re-observe stale or changed windows. Do not retry a failed mutating action repeatedly.
+
+The computer tool loop has a cooperative 120-second deadline and checks cancellation between tool operations. An operation already in progress may finish before the task stops.
 
 ## Limitations and Safety
 

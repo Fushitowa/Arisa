@@ -172,6 +172,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   const interruptionInFlightRef = useRef(false)
   const interruptionTriggeredRef = useRef(false)
   const computerTaskRef = useRef('')
+  const computerRequestRef = useRef(null)
   const startListeningRef = useRef(null)
   const pendingListenRef = useRef(false)
   const pendingListenTriggerRef = useRef('user')
@@ -360,6 +361,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       keepalive: true,
     }).catch(() => {})
     computerTaskRef.current = ''
+    computerRequestRef.current?.abort()
+    computerRequestRef.current = null
     cancelSpeechPlayback()
     setOrbState('idle')
     setStatusHint('')
@@ -621,6 +624,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       }
     }
 
+    let taskId = ''
     try {
       const fd = new FormData()
       fd.append('file', blob, 'voice.webm')
@@ -631,17 +635,20 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       // The backend keeps ordinary voice turns streamed even when computer use
       // is enabled. It switches to a tool result only for an explicit computer task.
       fd.append('stream_response', 'true')
-      const taskId = computerSettings.enabled ? window.crypto.randomUUID() : ''
+      taskId = computerSettings.enabled ? window.crypto.randomUUID() : ''
       if (taskId) {
         computerTaskRef.current = taskId
+        computerRequestRef.current = controller
         fd.append('task_id', taskId)
       }
 
       const headers = computerSettings.sessionToken ? { 'X-Arisa-Computer-Token': computerSettings.sessionToken } : {}
       const res = await fetch(`${API}/arisa/voice`, { method: 'POST', headers, body: fd, signal: controller.signal })
+      if (cancelled || (taskId && computerTaskRef.current !== taskId)) return
       if (!res.ok) throw new Error((await readApiResult(res, 'Voice API request')).detail || 'Voice API request failed.')
       if (res.headers.get('content-type')?.includes('application/json')) {
         const data = await res.json()
+        if (cancelled || (taskId && computerTaskRef.current !== taskId)) return
         setTranscript(data.user_transcript || '')
         convIdRef.current = data.conversation_id || convIdRef.current
         responseEmotion = data.emotional_state || 'neutral'
@@ -686,7 +693,9 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         if (audioCtxRef.current?.state !== 'closed') audioCtxRef.current?.close().catch(() => {})
         audioCtxRef.current = null
       }
-      computerTaskRef.current = ''
+      if (computerTaskRef.current === taskId) computerTaskRef.current = ''
+    } finally {
+      if (computerRequestRef.current === controller) computerRequestRef.current = null
     }
   }, [desktopMode, playTTS, computerSettings])
 
@@ -1125,11 +1134,16 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
     setTranscript(message)
     setReply('')
     setError('')
+    const taskId = computerSettings.enabled ? window.crypto.randomUUID() : ''
+    const controller = new AbortController()
     try {
-      const taskId = computerSettings.enabled ? window.crypto.randomUUID() : ''
-      if (taskId) computerTaskRef.current = taskId
+      if (taskId) {
+        computerTaskRef.current = taskId
+        computerRequestRef.current = controller
+      }
       const response = await fetch(`${API}/chat`, {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json', ...(computerSettings.sessionToken ? { 'X-Arisa-Computer-Token': computerSettings.sessionToken } : {}) },
         body: JSON.stringify({ conversation_id: convIdRef.current, message, desktop_mode: desktopMode, computer_use: computerSettings.enabled, screen_vision: computerSettings.enabled && computerSettings.screenVision, task_id: taskId || null }),
       })
@@ -1141,9 +1155,10 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       setArisaEmotion(expressionForEmotionalState(data.emotional_state, inferArisaEmotion(data.reply)))
       await playTTS(data.reply, data.desktop_action === true, { emotion: data.emotional_state || '' })
     } catch (e) {
-      setError(e.message || 'Could not send that message.')
+      if (e.name !== 'AbortError') setError(e.message || 'Could not send that message.')
     } finally {
-      computerTaskRef.current = ''
+      if (computerTaskRef.current === taskId) computerTaskRef.current = ''
+      if (computerRequestRef.current === controller) computerRequestRef.current = null
       setTextBusy(false)
     }
   }

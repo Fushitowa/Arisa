@@ -222,7 +222,7 @@ class ComputerUseTests(unittest.TestCase):
             )
         self.assertTrue(did_act)
         self.assertIn("next track", reply)
-        observe.assert_called_once()
+        self.assertEqual(observe.call_count, 2)  # Before and after the action.
         self.assertEqual(action.call_args.args[0], "media_next")
 
     def test_same_mutating_action_is_not_repeated_within_a_task(self):
