@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, MessageSquare, Mic, MicOff, RefreshCw, Send, Trash2, Volume2, X, Monitor, Shield, Upload } from 'lucide-react'
-import ArisaCharacter, { inferArisaEmotion } from './ArisaCharacter'
+import ArisaCharacter, { expressionForEmotionalState, inferArisaEmotion } from './ArisaCharacter'
 
 const API              = '/api'
 const SILENCE_MS       = 450  // Start transcription promptly while preserving short pauses
@@ -130,14 +130,6 @@ function removeToneLabel(text = '') {
   return text.replace(/^\s*\[Tone:\s*[^\]]+\]\s*/i, '').trim()
 }
 
-function expressionForEmotionalState(state, fallback = 'neutral') {
-  const expressions = {
-    neutral: 'neutral', happy: 'happy', annoyed: 'pouty', angry: 'angry',
-    disappointed: 'serious', sad: 'concerned', concerned: 'concerned',
-  }
-  return expressions[state] || fallback
-}
-
 export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   // ── UI state ──────────────────────────────────────────────────────────────
   const [orbState,        setOrbStateUI]      = useState('idle')
@@ -151,7 +143,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
   const [textInput,       setTextInput]       = useState('')
   const [textBusy,        setTextBusy]        = useState(false)
   const [apiStatus,       setApiStatus]       = useState('checking')
-  const [arisaEmotion,    setArisaEmotion]    = useState('neutral')
+  const [arisaEmotion,    setArisaEmotion]    = useState('ai-mode')
   const [wakeStatus,      setWakeStatus]      = useState(null)
   const [wakeSettingsBusy,setWakeSettingsBusy]= useState(false)
   const [wakeDiagnosticsOpen, setWakeDiagnosticsOpen] = useState(false)
@@ -585,7 +577,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
       while (speechQueue.length && !cancelled) {
         const item = speechQueue.shift()
         prefetchNextSpeech()
-        await playTTS(item.text, false, { streamChunk: true, preparedAudio: item.audio, emotion: responseEmotion })
+        await playTTS(item.text, false, { streamChunk: true, preparedAudio: item.audio, emotion: item.emotion })
       }
       speechDraining = false
       finishResponse()
@@ -610,8 +602,7 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         receivedSentence = true
         partialReply = partialReply ? `${partialReply} ${sentence}` : sentence
         setReply(partialReply)
-        setArisaEmotion(expressionForEmotionalState(responseEmotion, inferArisaEmotion(partialReply)))
-        speechQueue.push({ text: sentence, audio: null })
+        speechQueue.push({ text: sentence, audio: null, emotion: responseEmotion })
         prefetchNextSpeech()
         void drainSpeechQueue()
       } else if (event === 'done') {
@@ -619,9 +610,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         const finalReply = payload.reply || partialReply
         setReply(finalReply)
         responseEmotion = payload.emotional_state || responseEmotion
-        setArisaEmotion(expressionForEmotionalState(responseEmotion, inferArisaEmotion(finalReply)))
         if (!receivedSentence && finalReply) {
-          speechQueue.push({ text: finalReply, audio: null })
+          speechQueue.push({ text: finalReply, audio: null, emotion: responseEmotion })
           prefetchNextSpeech()
           void drainSpeechQueue()
         }
@@ -657,9 +647,8 @@ export default function VoiceMode({ onSwitchToText, desktopMode = false }) {
         responseEmotion = data.emotional_state || 'neutral'
         const finalReply = data.arisa_reply || 'I could not complete that computer task.'
         setReply(finalReply)
-        setArisaEmotion(expressionForEmotionalState(responseEmotion, inferArisaEmotion(finalReply)))
         responseFinished = true
-        speechQueue.push({ text: finalReply, audio: null })
+        speechQueue.push({ text: finalReply, audio: null, emotion: responseEmotion })
         void drainSpeechQueue()
         await speechComplete
         if (computerTaskRef.current === taskId) computerTaskRef.current = ''
