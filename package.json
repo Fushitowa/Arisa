@@ -1,7 +1,7 @@
 {
   "name": "arisa-ai",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "A personal AI workspace with a Windows voice desktop app",
   "author": "Ken (Fushitowa)",
   "type": "module",

@@ -1,0 +1,51 @@
+/* Dark violet surfaces shared by the workspace and desktop voice window. */
+:root {
+  color: #eee7fa;
+  background: #100b19;
+  --muted: #a59ab5;
+  --line: #b69aff22;
+  --violet: #af91ff;
+  --panel: #1a1226;
+}
+
+.app-shell {
+  background: radial-gradient(ellipse at 65% 12%, #241337 0%, #160e22 43%, #100b19 100%);
+}
+.sidebar { background: #160e21; border-color: #ad8bea22; }
+.topbar { border-color: #ad8bea20; background: #160e2166; }
+.brand-mark { overflow: hidden; border-color: #a582ef66; background: #21122f; }
+.brand-mark img { border-radius: 7px; }
+.brand-ai, .eyebrow, .page-kicker { color: #bc9dff; }
+.nav-item.active, .new-chat { background: #a879ff22; color: #e0d0ff; border-color: #a879ff44; }
+.composer, .settings-card, .data-card, .modal, .model-usage-card {
+  background: #1b1229;
+  border-color: #a987ed28;
+}
+.composer { box-shadow: 0 12px 38px #08040f80; }
+.modal-input, .model-select, .setup-code { background: #130c1e; border-color: #a987ed30; }
+.suggestion, .empty-card { background-color: #21142f; border-color: #a987ed24; }
+.suggestion:hover { background-color: #302042; border-color: #b695ff70; }
+.user-bubble { background: #2a1b3b; border-color: #a987ed25; }
+.desktop-voice-shell {
+  background: radial-gradient(ellipse at 35% 30%, #302044 0%, #1b102b 45%, #100b19 100%);
+}
+.desktop-voice-shell .voice-stage {
+  border-color: #b18af535;
+  background: radial-gradient(ellipse at 50% 43%, #a776ff28, transparent 58%), linear-gradient(145deg, #251632, #190f25);
+}
+.desktop-voice-shell .voice-transcript,
+.desktop-voice-shell .voice-text-composer,
+.desktop-voice-shell .voice-activation-settings,
+.voice-activation-settings,
+.permission-modal {
+  background: linear-gradient(145deg, #241731, #190f25);
+  border-color: #b18af52b;
+}
+.desktop-voice-shell .voice-state-label,
+.voice-continue-btn { background: #28183b; border-color: #b18af54d; color: #ddcaff; }
+.desktop-voice-shell .voice-start-btn,
+.desktop-voice-shell .voice-text-composer button,
+.send-button.ready { background: linear-gradient(135deg, #a779f4, #7046bd); }
+@media (prefers-reduced-motion: reduce) {
+  .suggestion:hover { transform: none; }
+}
