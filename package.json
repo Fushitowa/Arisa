@@ -1,7 +1,7 @@
 {
   "name": "arisa-ai",
   "private": true,
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "A personal AI workspace with a Windows voice desktop app",
   "author": "Ken (Fushitowa)",
   "type": "module",
@@ -49,6 +49,15 @@
           "!lizz.db",
           "!tests/**",
           "!__pycache__/**"
+        ]
+      },
+      {
+        "from": "docs",
+        "to": "docs",
+        "filter": [
+          "ARISA_AI_CONTEXT.md",
+          "ARISA_AI_CONTEXT.docx",
+          "ARISA_KNOWLEDGE.md"
         ]
       }
     ],

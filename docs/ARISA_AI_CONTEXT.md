@@ -1,6 +1,6 @@
 # Arisa AI project context
 
-Current application version: **0.2.8**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
+Current application version: **0.2.9**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
 
 # Arisa project knowledge
 
@@ -11,6 +11,8 @@ Arisa AI is Ken's personal Windows AI assistant. It combines text and voice conv
 This file is the maintained source for the AI context export. Update it when behavior, architecture, limitations or setup change. The export adds the current package version, discovered skills, API routes and Git history automatically.
 
 ## Recent release highlights
+
+- v0.2.9 improves computer tool-loop observation, action reporting, window-focus verification, cancellation and cooperative deadlines. Live Windows interaction still requires manual verification.
 
 - v0.2.8 adds the optional C++ audio engine, ctypes bridge, native tests and benchmark. The Windows release command builds and tests the library before packaging it.
 - v0.2.7 introduced new character expressions and voice reactions. The preceding logo update refreshed Arisa's branding.
@@ -106,6 +108,7 @@ First-parent Git history, grouped by the package version at each commit. Commit 
 
 ### Package version 0.2.8
 
+- 2026-12-23 `77349dc8` —  improve computer-use task execution, observation, and cancellation
 - 2026-12-23 `0082d4b8` —  add Arisa AI 2027 development roadmap
 - 2026-12-23 `6e4cbbc2` — add auto-updating Arisa AI context documents and version history
 

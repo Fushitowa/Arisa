@@ -8,6 +8,8 @@ This file is the maintained source for the AI context export. Update it when beh
 
 ## Recent release highlights
 
+- v0.2.9 improves computer tool-loop observation, action reporting, window-focus verification, cancellation and cooperative deadlines. Live Windows interaction still requires manual verification.
+
 - v0.2.8 adds the optional C++ audio engine, ctypes bridge, native tests and benchmark. The Windows release command builds and tests the library before packaging it.
 - v0.2.7 introduced new character expressions and voice reactions. The preceding logo update refreshed Arisa's branding.
 - v0.2.5 addressed a voice request issue. v0.2.4 added separate chat and voice model selectors. v0.2.3 refined the skill system. v0.2.2 introduced emotional behavior. v0.2.1 improved transcription speed. The Git history below records earlier changes.

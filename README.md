@@ -1,5 +1,13 @@
 # Arisa AI
 
+## v0.2.9 — Advanced Computer-Use Engine
+
+This release includes Milestone 1's task-local observations, post-action reporting, window-focus verification, cooperative tool-loop deadlines and improved cancellation. The desktop interface stops its pending request when a computer task is cancelled.
+
+The Windows package also includes the generated AI context documents in its resources folder.
+
+The 120-second deadline applies to the computer tool loop. Windows operations already in progress may finish before cancellation takes effect. A fresh observation alone does not confirm that a click, text entry or navigation achieved its intended outcome.
+
 ## AI project context
 
 Copy [docs/ARISA_AI_CONTEXT.md](docs/ARISA_AI_CONTEXT.md) into an AI conversation to share Arisa's architecture, features, limitations and recorded change history. A [Word copy](docs/ARISA_AI_CONTEXT.docx) is also generated.
