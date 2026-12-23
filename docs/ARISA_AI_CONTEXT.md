@@ -109,6 +109,10 @@ Use this context as a starting point and inspect the current source before propo
 
 First-parent Git history, grouped by the package version at each commit. Commit subjects describe recorded changes.
 
+### Package version 0.3.0
+
+- 2026-12-23 `7c42b63a` — introduce Arisa Brain architecture
+
 ### Package version 0.2.9
 
 - 2026-12-23 `26ed27ad` — release Arisa AI v0.2.9 with improved computer-use engine and cancellation
