@@ -1,9 +1,11 @@
 import concurrent.futures
+import io
 import os
 import struct
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -55,7 +57,9 @@ class NativeAudioTests(unittest.TestCase):
         with patch.object(NativeAudioProcessor, "process", side_effect=ValueError("invalid")):
             processor = object.__new__(NativeAudioProcessor)
             with patch.object(processor, "close") as close:
-                self.assertEqual(processor.process_or_passthrough(b"x"), b"x")
+                with self.assertLogs("native_audio", level="WARNING") as messages:
+                    self.assertEqual(processor.process_or_passthrough(b"x"), b"x")
+                self.assertIn("Native audio disabled", messages.output[0])
                 close.assert_called_once()
 
     @unittest.skipUnless(library_path().is_file(), "Native library not built and installed")
@@ -90,7 +94,8 @@ class NativeAudioTests(unittest.TestCase):
 
         recognizer = Recognizer()
         sound = SimpleNamespace(RawInputStream=lambda **_: Stream(), query_devices=lambda *_: {"name": "test"})
-        with patch.dict(os.environ, {"ARISA_NATIVE_AUDIO": "1", "ARISA_NATIVE_AUDIO_FILTER": "0"}), \
+        with redirect_stdout(io.StringIO()), \
+             patch.dict(os.environ, {"ARISA_NATIVE_AUDIO": "1", "ARISA_NATIVE_AUDIO_FILTER": "0"}), \
              patch.object(wake_listener, "ensure_model", return_value=Path("test")), \
              patch.object(wake_listener, "emit_wake_diagnostic") as diagnostic:
             with self.assertRaises(StopIteration):

@@ -1,17 +1,20 @@
 {
   "name": "arisa-ai",
   "private": true,
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "A personal AI workspace with a Windows voice desktop app",
   "author": "Ken (Fushitowa)",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "docs:refresh": "node scripts/refresh-arisa-docs.mjs",
+    "prebuild": "npm run docs:refresh",
     "build": "vite build",
     "preview": "vite preview",
     "desktop": "electron .",
-    "desktop:dist": "npm run build && electron-builder --win nsis"
+    "native:build": "cmake -S native -B build/native-release -DCMAKE_BUILD_TYPE=Release && cmake --build build/native-release --config Release && ctest --test-dir build/native-release -C Release --output-on-failure && cmake --install build/native-release --config Release --prefix backend/native_bin",
+    "desktop:dist": "npm run native:build && npm run build && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

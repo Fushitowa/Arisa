@@ -17,7 +17,7 @@ Pop-Location
 backend/.venv/Scripts/python.exe scripts/benchmark_native_audio.py
 ```
 
-Build with the same architecture as Python. The Python bridge uses the standard library's ctypes and does not require a Python extension build. The DLL is loaded from `backend/native_bin`. Electron's existing backend resource packaging includes that directory when present. Build and install the library before running `npm run desktop:dist` to include it in an installer. Generated build files and binaries are ignored by Git.
+Build with the same architecture as Python. The Python bridge uses the standard library's ctypes and does not require a Python extension build. The DLL is loaded from `backend/native_bin`. Electron's backend resource packaging includes that directory. Running `npm run desktop:dist` builds, tests and installs the native library before packaging the application. CMake and a C++ compiler must be available for this release command. Generated build files and binaries are ignored by Git.
 
 If the library is missing or cannot load, the wake listener continues using the original PCM bytes. By default the listener uses the existing copy-only path because native round trips add overhead to that operation. Set `ARISA_NATIVE_AUDIO=1` to exercise the native path, or `ARISA_NATIVE_AUDIO_FILTER=1` to enable the experimental DC blocker and low-level attenuation. Set `ARISA_NATIVE_AUDIO=0` to disable native processing even when filtering is requested. Evaluate wake accuracy with your microphone before enabling the filter. Restart the listener after changing these variables.
 

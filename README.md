@@ -1,5 +1,17 @@
 # Arisa AI
 
+## AI project context
+
+Copy [docs/ARISA_AI_CONTEXT.md](docs/ARISA_AI_CONTEXT.md) into an AI conversation to share Arisa's architecture, features, limitations and recorded change history. A [Word copy](docs/ARISA_AI_CONTEXT.docx) is also generated.
+
+Both files refresh automatically during `npm run build` and `npm run desktop:dist`. Run `npm run docs:refresh` after other changes. Update `docs/ARISA_KNOWLEDGE.md` when behavior changes. The generator adds the current version, skill catalog, API routes and first-parent Git history. Review the generated context before sharing it.
+
+## v0.2.8 — Hybrid Native Engine
+
+This release adds an optional C++17 audio engine with a Python ctypes bridge, bounded PCM buffering, audio measurements and experimental filtering for the local Vosk wake listener. Python continues to handle the application and Groq integrations. The existing copy-only wake path remains the default.
+
+Windows desktop releases build and test the native library before packaging. Install CMake and the Visual Studio C++ build tools, then run `npm run desktop:dist`. See [Native audio engine](native/README.md) for setup, options and limitations.
+
 For the optional C++ audio engine, Windows build steps and extension guidance, see [Native audio engine](native/README.md).
 
 Arisa AI is my personal Windows assistant. I built it with React, Electron, FastAPI, SQLite, and Groq, but it began as more than a piece of software. It is a place where I experiment, learn, and turn difficult feelings into something useful.
