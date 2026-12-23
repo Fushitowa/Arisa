@@ -11,7 +11,10 @@ import time
 import urllib.request
 import uuid
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
+
+from native_audio import NativeAudioProcessor
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL_NAME}.zip"
@@ -143,7 +146,8 @@ def run_listener(sd, KaldiRecognizer, Model) -> None:
     recognizer = KaldiRecognizer(model, 16000, json.dumps([*WAKE_GRAMMAR, "[unk]"]))
     recognizer.SetWords(True)
     last_wake = 0.0
-    with sd.RawInputStream(samplerate=16000, blocksize=8000, dtype="int16", channels=1) as stream:
+    native = NativeAudioProcessor.for_wake_listener()
+    with native or nullcontext(), sd.RawInputStream(samplerate=16000, blocksize=8000, dtype="int16", channels=1) as stream:
         device_name = "Default input device"
         try:
             device_id = stream.device[0] if isinstance(stream.device, (tuple, list)) else stream.device
@@ -155,6 +159,7 @@ def run_listener(sd, KaldiRecognizer, Model) -> None:
             device_name=str(device_name)[:120],
             sample_rate=16000,
             channels=1,
+            native_audio=native is not None,
         )
         print("Wake listener active; listening locally for authorized phrases.", flush=True)
         last_partial = ""
@@ -163,7 +168,10 @@ def run_listener(sd, KaldiRecognizer, Model) -> None:
             if overflowed:
                 emit_wake_diagnostic("audio_overflow", message="The microphone input buffer overflowed; skipped one audio block.")
                 continue
-            if recognizer.AcceptWaveform(audio_frame_bytes(audio)):
+            frame = audio_frame_bytes(audio)
+            if native is not None and native.available:
+                frame = native.process_or_passthrough(frame)
+            if recognizer.AcceptWaveform(frame):
                 result = json.loads(recognizer.Result())
                 decision = diagnose_wake_result(result)
                 if decision["transcript"]:

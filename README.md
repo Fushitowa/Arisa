@@ -1,5 +1,7 @@
 # Arisa AI
 
+For the optional C++ audio engine, Windows build steps and extension guidance, see [Native audio engine](native/README.md).
+
 Arisa AI is my personal Windows assistant. I built it with React, Electron, FastAPI, SQLite, and Groq, but it began as more than a piece of software. It is a place where I experiment, learn, and turn difficult feelings into something useful.
 
 Arisa can hold voice and text conversations, listen for an offline wake phrase, open a small allowlist of desktop applications, remember information across chats, keep personal tasks and memories, and interact with some Windows applications with my permission. My Groq API key and local application data stay with the app instead of being placed in the frontend.
