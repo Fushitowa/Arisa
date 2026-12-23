@@ -1,5 +1,11 @@
 # Arisa AI
 
+## v0.3.0 — Arisa Brain foundation
+
+Milestone 13 introduces a shared request preparation layer for text and voice. The Brain selects the configured conversation model, assembles existing context and history, and includes the existing chat document excerpts. Model generation, streaming and desktop tool execution continue through the existing services. See [Arisa Brain](docs/ARISA_BRAIN.md) for boundaries and extension guidance.
+
+Phase 2 milestones 14–24 remain planned. This release does not add semantic memory search or automatic model routing.
+
 ## v0.2.9 — Advanced Computer-Use Engine
 
 This release includes Milestone 1's task-local observations, post-action reporting, window-focus verification, cooperative tool-loop deadlines and improved cancellation. The desktop interface stops its pending request when a computer task is cancelled.

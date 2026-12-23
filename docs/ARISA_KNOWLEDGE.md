@@ -8,6 +8,8 @@ This file is the maintained source for the AI context export. Update it when beh
 
 ## Recent release highlights
 
+- v0.3.0 introduces the Milestone 13 Arisa Brain request preparation layer for chat and voice. It coordinates existing model settings, context, history and chat document excerpts. Later Phase 2 milestones remain pending.
+
 - v0.2.9 improves computer tool-loop observation, action reporting, window-focus verification, cancellation and cooperative deadlines. Live Windows interaction still requires manual verification.
 
 - v0.2.8 adds the optional C++ audio engine, ctypes bridge, native tests and benchmark. The Windows release command builds and tests the library before packaging it.
@@ -19,6 +21,7 @@ This file is the maintained source for the AI context export. Update it when beh
 - The React and Vite frontend lives in `src/`. `App.jsx` manages the workspace and settings, `VoiceMode.jsx` handles conversation recording and playback, and `ArisaCharacter.jsx` displays expressions and audio-reactive movement. Styles and the dark purple palette live in the CSS files.
 - Electron's Windows shell is in `electron/main.cjs`. It launches the local Python API and a separate wake listener, manages the tray and coordinates microphone use.
 - The FastAPI application in `backend/main.py` owns chat, Groq requests, voice endpoints, model settings, conversations, memories, tasks and document handling. SQLite stores application data locally. `backend/skill_loader.py` discovers prompt skills and validates their metadata.
+- `backend/brain/` prepares structured chat and voice turns using existing application services. It preserves separate voice formatting and history limits, and includes recent document excerpts for text chat. Existing generation, tool execution and streaming remain in the application. See `docs/ARISA_BRAIN.md`.
 - `backend/computer_use.py` implements Windows application interaction. Computer interaction and screenshot sharing are separate opt-ins. Desktop actions are limited by the application and users can cancel tasks.
 - Computer tool loops use task-local observations and return a fresh text observation after supported actions when available. A matching focused window can be verified directly. Other observations do not by themselves establish that the requested outcome occurred. The loop has a cooperative 120-second deadline and checks cancellation between operations. In-flight Windows operations may finish before stopping.
 - `backend/wake_listener.py` uses Vosk and sounddevice for local wake recognition. The supported phrases are “Wake up Arisa,” “Arisa open,” and “I need you Arisa.” The listener pauses when the conversation microphone is in use.

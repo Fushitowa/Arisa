@@ -24,6 +24,7 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFil
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
+from brain import ArisaBrain, BrainRequest, BrainServices
 from skill_loader import discover_skills
 
 load_dotenv(os.getenv("ARISA_ENV_FILE", str(Path(__file__).parent / ".env")))
@@ -440,7 +441,7 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE   = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 ELEVENLABS_MODEL   = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
 
-app = FastAPI(title="Arisa AI API", version="0.2.9")
+app = FastAPI(title="Arisa AI API", version="0.3.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -2041,6 +2042,26 @@ def voice_system_context(conn, user_message: str, emotion: Optional[dict] = None
     )
 
 
+def chat_system_context(conn, user_message: str, emotion: Optional[dict] = None) -> str:
+    return "\n\n".join((
+        ARISA_PERSONALITY,
+        live_philippine_clock_context(),
+        MEMORY_TRUTH_RULE,
+        emotional_behavior_context(emotion),
+        memory_context(conn, user_message),
+    ))
+
+
+def arisa_brain() -> ArisaBrain:
+    """Connect the Brain to the existing application services."""
+    return ArisaBrain(BrainServices(
+        model_settings=_read_model_settings,
+        chat_context=chat_system_context,
+        voice_context=voice_system_context,
+        desktop_context=desktop_skill_context,
+    ))
+
+
 class TaskRequest(BaseModel):
     title: str = Field(min_length=1, max_length=500)
 
@@ -2139,7 +2160,6 @@ def chat(body: ChatRequest, x_arisa_computer_token: Optional[str] = Header(None)
     try:
         from groq import Groq
         client = Groq(api_key=api_key, timeout=180.0)
-        selected_model = _read_model_settings()["chat_model"]
         with db() as conn:
             conversation_id = body.conversation_id
             row = conn.execute("SELECT id FROM conversations WHERE id=?", (conversation_id,)).fetchone() if conversation_id else None
@@ -2150,37 +2170,22 @@ def chat(body: ChatRequest, x_arisa_computer_token: Optional[str] = Header(None)
             prior = conn.execute("SELECT role,content FROM messages WHERE conversation_id=? ORDER BY created_at", (conversation_id,)).fetchall()
             recent_user_messages = [row["content"] for row in prior if row["role"] == "user"][-6:]
             emotion = update_conversation_emotion(conn, conversation_id, body.message, recent_user_messages)
-            docs = conn.execute("SELECT filename,content FROM documents ORDER BY created_at DESC LIMIT 8").fetchall()
-            context = (
-                ARISA_PERSONALITY
-                + "\n\n"
-                + live_philippine_clock_context()
-                + "\n\n"
-                + MEMORY_TRUTH_RULE
-                + "\n\n"
-                + emotional_behavior_context(emotion)
-                + "\n\n"
-                + desktop_skill_context()
-                + "\n\n"
-                + memory_context(conn, body.message)
+            brain = arisa_brain()
+            request = BrainRequest(
+                mode="chat", text=body.message, history=prior, emotion=emotion, history_limit=24,
+                computer_context=(computer_skill_context(body.message) + "\n\n" + COMPUTER_ACTION_RULE) if computer_allowed else "",
+                memory_saved=memory_was_saved,
             )
-            if computer_allowed:
-                context += "\n\n" + computer_skill_context(body.message) + "\n\n" + COMPUTER_ACTION_RULE
+            turn = brain.prepare(conn, request)
+            selected_model = turn.model
             if _computer_task_cancelled(body.task_id):
                 _clear_computer_task(body.task_id)
                 raise HTTPException(409, "Computer task cancelled.")
             action_result = run_desktop_command(body.message) if body.desktop_mode else None
             if action_result:
-                context += "\n\nDesktop action result: " + action_result
-            if memory_was_saved:
-                context += "\n\nThe user explicitly asked you to remember a detail in this message; it has now been saved. Acknowledge that briefly."
-            if docs:
-                # Keep bounded context; a later phase can replace this with retrieval.
-                excerpts = [f"[{d['filename']}] {d['content'][:5000]}" for d in docs]
-                context += "\n\nUploaded document excerpts (use only when relevant; cite filenames):\n" + "\n\n".join(excerpts)
-            messages = [{"role": "system", "content": context}]
-            messages.extend({"role": r["role"], "content": r["content"]} for r in prior[-24:])
-            messages.append({"role": "user", "content": body.message})
+                turn.append_context("Desktop action result: " + action_result)
+            brain.add_references(conn, request, turn)
+            messages = turn.messages()
             if action_result:
                 reply = action_result
                 model_desktop_action = False
@@ -2641,7 +2646,6 @@ async def voice_chat(
 
         # 3. Build context + generate reply
         with db() as conn:
-            selected_voice_model = _read_model_settings(conn)["voice_model"]
             conv_id = conversation_id
             row = (
                 conn.execute("SELECT id FROM conversations WHERE id=?", (conv_id,)).fetchone()
@@ -2668,26 +2672,24 @@ async def voice_chat(
                 save_memory(conn, remembered)
                 conn.commit()
 
-            sys_ctx = voice_system_context(conn, user_text, emotion)
-            sys_ctx += "\n\n" + desktop_skill_context()
-            if computer_allowed:
-                sys_ctx += "\n\n" + computer_skill_context(user_text) + "\n\n" + COMPUTER_ACTION_RULE
+            detail_requested = voice_reply_requests_detail(user_text)
+            brain = arisa_brain()
+            request = BrainRequest(
+                mode="voice", text=user_text, history=prior, emotion=emotion,
+                history_limit=16 if detail_requested else 8,
+                computer_context=(computer_skill_context(user_text) + "\n\n" + COMPUTER_ACTION_RULE) if computer_allowed else "",
+                memory_saved=memory_was_saved,
+            )
+            turn = brain.prepare(conn, request)
+            selected_voice_model = turn.model
             if _computer_task_cancelled(task_id):
                 _clear_computer_task(task_id)
                 raise HTTPException(409, "Computer task cancelled.")
             action_result = run_desktop_command(user_text) if desktop_mode else None
             if action_result:
-                sys_ctx += "\n\nDesktop action result: " + action_result
-            if memory_was_saved:
-                sys_ctx += "\n\nThe user explicitly asked you to remember a detail in this message; it has now been saved. Acknowledge that briefly."
-
-            msgs = [{"role": "system", "content": sys_ctx}]
-            detail_requested = voice_reply_requests_detail(user_text)
-            history_limit = 16 if detail_requested else 8
-            msgs.extend(
-                {"role": r["role"], "content": r["content"]} for r in prior[-history_limit:]
-            )
-            msgs.append({"role": "user", "content": user_text})
+                turn.append_context("Desktop action result: " + action_result)
+            brain.add_references(conn, request, turn)
+            msgs = turn.messages()
 
             if stream_response:
                 return StreamingResponse(
