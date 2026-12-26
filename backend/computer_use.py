@@ -96,20 +96,39 @@ def _foreground_window():
         return None
 
 
-def _screenshot_data_url() -> str:
+def _screenshot_data_url(monitor_index: int = 0) -> tuple[str, dict[str, int]]:
     try:
         import mss
         from PIL import Image
     except ImportError as exc:
         raise RuntimeError("Screen capture dependencies are missing. Reinstall Arisa with its current dependencies.") from exc
     with mss.mss() as capture:
-        monitor = capture.monitors[0]
+        if not isinstance(monitor_index, int) or monitor_index < 0 or monitor_index >= len(capture.monitors):
+            raise ValueError(f"Monitor index must be between 0 and {len(capture.monitors) - 1}.")
+        monitor = capture.monitors[monitor_index]
         shot = capture.grab(monitor)
         image = Image.frombytes("RGB", shot.size, shot.rgb)
+        dimensions = {"width": int(shot.width), "height": int(shot.height), "left": int(monitor["left"]), "top": int(monitor["top"])}
         image.thumbnail((1600, 1000))
         buffer = io.BytesIO()
         image.save(buffer, format="JPEG", quality=78, optimize=True)
-    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"), dimensions
+
+
+def screen_capture(monitor_index: int = 0) -> dict[str, Any]:
+    """Capture one requested monitor or the complete virtual desktop locally."""
+    data_url, screen = _screenshot_data_url(monitor_index)
+    try:
+        import mss
+        with mss.mss() as capture:
+            monitors = [
+                {"index": index, "left": int(item["left"]), "top": int(item["top"]),
+                 "width": int(item["width"]), "height": int(item["height"])}
+                for index, item in enumerate(capture.monitors)
+            ]
+    except Exception:
+        monitors = [{"index": monitor_index, **screen}]
+    return {"image_data_url": data_url, "screen": screen, "monitors": monitors}
 
 
 def _send_unicode_text(value: str) -> None:
@@ -156,7 +175,7 @@ def _send_unicode_text(value: str) -> None:
         raise RuntimeError("Windows did not accept all typed characters.")
 
 
-def observe_screen(include_screenshot: bool = False) -> dict[str, Any]:
+def observe_screen(include_screenshot: bool = False, monitor_index: int = 0) -> dict[str, Any]:
     """Inspect the foreground window and accessible controls, optionally returning a screenshot."""
     global _last_observation
     window = _foreground_window()
@@ -165,6 +184,33 @@ def observe_screen(include_screenshot: bool = False) -> dict[str, Any]:
     handle = int(window.handle)
     title = str(window.window_text() or "")[:200]
     controls = _control_records(window)
+    try:
+        rect = window.rectangle()
+        window_details = {
+            "title": title or "Untitled window", "handle": handle,
+            "left": int(rect.left), "top": int(rect.top),
+            "width": int(rect.width()), "height": int(rect.height()),
+            "active": bool(window.is_active()), "visible": bool(window.is_visible()),
+            "enabled": bool(window.is_enabled()),
+        }
+        try:
+            window_details["process_id"] = int(window.process_id())
+            try:
+                import psutil
+                window_details["application"] = psutil.Process(window_details["process_id"]).name()
+            except Exception:
+                window_details["application"] = None
+        except Exception:
+            window_details["process_id"] = None
+            window_details["application"] = None
+        try:
+            window_details["minimized"] = bool(window.is_minimized())
+            window_details["maximized"] = bool(window.is_maximized())
+        except Exception:
+            window_details["minimized"] = None
+            window_details["maximized"] = None
+    except Exception:
+        window_details = {"title": title or "Untitled window", "handle": handle}
     observation = {"at": time.monotonic(), "handle": handle, "controls": controls, "title": title, "has_screenshot": include_screenshot}
     if _task_observation.get() is None:
         _last_observation = observation
@@ -172,12 +218,16 @@ def observe_screen(include_screenshot: bool = False) -> dict[str, Any]:
         _task_observation.set(observation)
     result: dict[str, Any] = {
         "active_window": title or "Untitled window",
+        "window": window_details,
         "control_count": len(controls),
         "controls": [c for c in controls if c["visible"] and (c["name"] or c["type"] in {"Button", "Edit", "TabItem", "MenuItem", "ListItem"})][:80],
         "observed_at": time.strftime("%H:%M:%S"),
     }
     if include_screenshot:
-        result["screenshot_data_url"] = _screenshot_data_url()
+        captured = screen_capture(monitor_index)
+        result["screenshot_data_url"] = captured["image_data_url"]
+        result["screen"] = captured["screen"]
+        result["monitors"] = captured["monitors"]
     return result
 
 

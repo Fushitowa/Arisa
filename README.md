@@ -1,5 +1,9 @@
 # Arisa AI
 
+## v0.4.1 — Screen perception
+
+Phase 1 screen perception adds selected-display capture, active-window details, accessible UI element descriptions and text extraction through the configured vision model. The user reviews each local screenshot before approving analysis. See [Screen perception](docs/ARISA_SCREEN_PERCEPTION.md) for configuration and limitations.
+
 ## v0.4.0 — Voice, personality and expressions
 
 Phase 3 adds adaptive speech endpoint detection, filtered microphone recording, optional spoken interruptions, emotion-aware speech delivery and shared conversation styles. Voice and text can continue the same workspace conversation. Character animation follows the measured audio level and uses contextual expression variants.

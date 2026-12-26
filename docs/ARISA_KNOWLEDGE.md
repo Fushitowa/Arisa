@@ -8,6 +8,8 @@ This file is the maintained source for the AI context export. Update it when beh
 
 ## Recent release highlights
 
+- v0.4.1 adds screen perception to the reviewed screenshot flow. It reports active-window details, display dimensions, accessible UIA elements and model-extracted visible text. Screenshot analysis requires both saved screenshot permission and per-preview approval. See `docs/ARISA_SCREEN_PERCEPTION.md`.
+
 - v0.4.0 improves voice endpoint detection and filtered recording, adds optional spoken interruptions and emotion-aware speech delivery, and shares conversation styles and workspace history between text and voice. Character variants reuse existing artwork and animation follows the audio envelope. See `docs/ARISA_PHASE_3.md`.
 
 - v0.3.0 introduces the Milestone 13 Arisa Brain request preparation layer for chat and voice. It coordinates existing model settings, context, history and chat document excerpts. Later Phase 2 milestones remain pending.
@@ -24,6 +26,7 @@ This file is the maintained source for the AI context export. Update it when beh
 - Electron's Windows shell is in `electron/main.cjs`. It launches the local Python API and a separate wake listener, manages the tray and coordinates microphone use.
 - The FastAPI application in `backend/main.py` owns chat, Groq requests, voice endpoints, model settings, conversations, memories, tasks and document handling. SQLite stores application data locally. `backend/skill_loader.py` discovers prompt skills and validates their metadata.
 - `backend/brain/` prepares structured chat and voice turns using existing application services. It preserves separate voice formatting and history limits, and includes recent document excerpts for text chat. Existing generation, tool execution and streaming remain in the application. See `docs/ARISA_BRAIN.md`.
+- `backend/screen_perception.py` shapes accessible UI text and parses model-provided screen OCR and summaries. `backend/computer_use.py` captures the selected monitor and reads foreground-window metadata. Visual analysis runs only through the existing approved screenshot endpoint.
 - `backend/personality.py` stores the selected conversation style in existing settings. `backend/voice_delivery.py` supplies bounded speech delivery presets. `src/voice/` contains speech detection, expression selection and voice settings helpers.
 - `backend/computer_use.py` implements Windows application interaction. Computer interaction and screenshot sharing are separate opt-ins. Desktop actions are limited by the application and users can cancel tasks.
 - Computer tool loops use task-local observations and return a fresh text observation after supported actions when available. A matching focused window can be verified directly. Other observations do not by themselves establish that the requested outcome occurred. The loop has a cooperative 120-second deadline and checks cancellation between operations. In-flight Windows operations may finish before stopping.

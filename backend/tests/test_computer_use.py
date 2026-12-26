@@ -127,7 +127,7 @@ class ComputerUseTests(unittest.TestCase):
 
             def create(self, **request):
                 sent.append(request)
-                return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content="A Notepad window is visible."))])
+                return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content='{"visible_text":["Save","File name"],"visual_summary":"A Notepad window is visible.","confidence":"high"}'))])
 
         with patch.object(backend, "_require_screenshot_permission") as permission:
             with self.assertRaises(backend.HTTPException) as rejected:
@@ -141,13 +141,16 @@ class ComputerUseTests(unittest.TestCase):
                 )
             self.assertEqual(malformed.exception.status_code, 400)
             with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}), \
-                    patch.dict("sys.modules", {"groq": types.SimpleNamespace(Groq=FakeGroq)}):
+                    patch.dict("sys.modules", {"groq": types.SimpleNamespace(Groq=FakeGroq)}), \
+                    patch("computer_use.observe_screen", return_value={"active_window": "Notepad", "window": {"title": "Notepad"}, "controls": []}):
                 result = backend.computer_screenshot_share(
                     backend.ScreenshotShareRequest(image_data_url=image, approved=True), "secret",
                 )
         self.assertEqual(permission.call_count, 3)
         self.assertEqual(sent[0]["messages"][0]["content"][1]["image_url"]["url"], image)
-        self.assertEqual(result, {"shared": True, "description": "A Notepad window is visible."})
+        self.assertTrue(result["shared"])
+        self.assertEqual(result["description"], "A Notepad window is visible.")
+        self.assertEqual(result["ocr"]["text"], "Save\nFile name")
 
     def test_tool_loop_observes_before_acting_and_returns_final_model_reply(self):
         client = FakeClient([

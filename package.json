@@ -1,7 +1,7 @@
 {
   "name": "arisa-ai",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A personal AI workspace with a Windows voice desktop app",
   "author": "Ken (Fushitowa)",
   "type": "module",
@@ -59,7 +59,8 @@
           "ARISA_AI_CONTEXT.docx",
           "ARISA_KNOWLEDGE.md",
           "ARISA_BRAIN.md",
-          "ARISA_PHASE_3.md"
+          "ARISA_PHASE_3.md",
+          "ARISA_SCREEN_PERCEPTION.md"
         ]
       }
     ],

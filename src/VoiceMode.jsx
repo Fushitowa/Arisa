@@ -156,6 +156,9 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
   const [screenshotBusy, setScreenshotBusy] = useState(false)
   const [screenshotPreview, setScreenshotPreview] = useState(null)
   const [screenshotDescription, setScreenshotDescription] = useState('')
+  const [monitorIndex, setMonitorIndex] = useState(0)
+  const [availableMonitors, setAvailableMonitors] = useState([])
+  const [screenPerception, setScreenPerception] = useState(null)
 
   // ── Refs (used inside callbacks to avoid stale closures) ─────────────────
   const orbStateRef    = useRef('idle')
@@ -246,6 +249,7 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
     setPermissionError('')
     setScreenshotPreview(null)
     setScreenshotDescription('')
+    setScreenPerception(null)
     setPermissionDialog(kind)
   }
 
@@ -255,6 +259,7 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
     setPermissionError('')
     setScreenshotPreview(null)
     setScreenshotDescription('')
+    setScreenPerception(null)
   }
 
   const captureRequestedScreenshot = async () => {
@@ -264,12 +269,15 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
     try {
       const response = await fetch(`${API}/computer/screenshot-preview`, {
         method: 'POST',
-        headers: { 'X-Arisa-Computer-Token': computerSettings.sessionToken },
+        headers: { 'X-Arisa-Computer-Token': computerSettings.sessionToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ monitor_index: monitorIndex }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.detail || 'Arisa could not capture the screen.')
       if (!data.image_data_url?.startsWith('data:image/')) throw new Error('Arisa returned an invalid screenshot preview.')
       setScreenshotPreview(data)
+      setAvailableMonitors(data.monitors || [])
+      setScreenPerception(null)
     } catch (error) {
       setPermissionError(error.message || 'Could not capture a screenshot.')
     } finally {
@@ -285,12 +293,18 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
       const response = await fetch(`${API}/computer/screenshot-share`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Arisa-Computer-Token': computerSettings.sessionToken },
-        body: JSON.stringify({ image_data_url: screenshotPreview.image_data_url, approved: true }),
+        body: JSON.stringify({
+          image_data_url: screenshotPreview.image_data_url, approved: true,
+          captured_window: screenshotPreview.active_window || '',
+          screen_width: screenshotPreview.screen?.width || null,
+          screen_height: screenshotPreview.screen?.height || null,
+        }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.detail || 'Groq could not analyze the screenshot.')
       if (data.shared !== true || !data.description) throw new Error('Groq did not confirm the screenshot analysis.')
       setScreenshotDescription(data.description)
+      setScreenPerception(data)
     } catch (error) {
       setPermissionError(error.message || 'Could not share the approved screenshot.')
     } finally {
@@ -1365,13 +1379,33 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
             <h2 id="permission-modal-title">Share a requested screenshot</h2>
             <p>Arisa captures a preview on this PC. Nothing is sent to Groq until you review the image and press <strong>Approve and share</strong>.</p>
             {!computerSettings.enabled || !computerSettings.screenVision ? <div className="permission-prerequisite"><span>Enable computer interaction and screenshot sharing first.</span><button type="button" className="permission-open-button" onClick={() => openPermissionDialog('computer')}><Shield size={13}/>Open permissions</button></div> : <>
-              {screenshotPreview && <div className="screenshot-review"><img src={screenshotPreview.image_data_url} alt={`Screenshot preview of ${screenshotPreview.active_window || 'the active window'}`}/><span>Captured locally · {screenshotPreview.active_window || 'Active window'}</span></div>}
-              {screenshotDescription && <div className="screenshot-analysis" role="status"><strong>Groq’s response</strong><p>{screenshotDescription}</p></div>}
+              {screenshotPreview && <div className="screenshot-review"><img src={screenshotPreview.image_data_url} alt={`Screenshot preview of ${screenshotPreview.active_window || 'the active window'}`}/><span>Captured locally · {screenshotPreview.window?.application || screenshotPreview.active_window || 'Active window'} · {screenshotPreview.screen?.width} × {screenshotPreview.screen?.height}</span></div>}
+              {!screenshotDescription && availableMonitors.length > 1 && <label className="screen-monitor-choice">Display
+                <select value={monitorIndex} onChange={event => {
+                  setMonitorIndex(Number(event.target.value))
+                  setScreenshotPreview(null)
+                  setScreenshotDescription('')
+                  setScreenPerception(null)
+                }}>
+                  {availableMonitors.map(monitor => <option key={monitor.index} value={monitor.index}>{monitor.index === 0 ? 'All displays' : `Display ${monitor.index}`} · {monitor.width} × {monitor.height}</option>)}
+                </select>
+              </label>}
+              {!screenshotDescription && screenshotPreview && <p className="screen-capture-hint">To analyze a different display, select it above and capture a fresh preview.</p>}
+              {screenPerception && <div className="screenshot-analysis" role="status">
+                <strong>Screen analysis · {screenPerception.confidence} confidence</strong>
+                <p>{screenPerception.description}</p>
+                <p><strong>Window</strong> {screenPerception.active_window?.application ? `${screenPerception.active_window.application} · ` : ''}{screenPerception.active_window?.title || screenshotPreview.active_window}</p>
+                <p><strong>Screen</strong> {screenPerception.screen?.image_width || screenshotPreview.screen?.width} × {screenPerception.screen?.image_height || screenshotPreview.screen?.height}</p>
+                <p><strong>Visible text</strong><br/>{screenPerception.ocr?.text || 'The vision model could not confidently read screen text.'}</p>
+                {!!screenPerception.ui_elements?.length && <details><summary>Accessible interface elements ({screenPerception.ui_elements.length})</summary>
+                  <ul>{screenPerception.ui_elements.slice(0, 30).map((item, index) => <li key={`${index}-${item.text}`}><strong>{item.type}</strong> {item.text} {item.bounds && <small>{item.bounds.join(', ')}</small>}</li>)}</ul>
+                </details>}
+              </div>}
               {permissionError && <div className="permission-modal-error" role="alert"><AlertCircle size={14}/>{permissionError}</div>}
               <div className="permission-modal-actions">
                 <button type="button" className="permission-secondary" onClick={closePermissionDialog} disabled={screenshotBusy}>Cancel</button>
                 {!screenshotPreview ? <button type="button" className="permission-primary" onClick={captureRequestedScreenshot} disabled={screenshotBusy}>{screenshotBusy ? 'Capturing…' : 'Capture preview'}</button>
-                  : <><button type="button" className="permission-secondary" onClick={captureRequestedScreenshot} disabled={screenshotBusy}>Capture again</button><button type="button" className="permission-primary" onClick={shareApprovedScreenshot} disabled={screenshotBusy || !!screenshotDescription}><Upload size={14}/>{screenshotBusy ? 'Sharing…' : screenshotDescription ? 'Shared' : 'Approve and share'}</button></>}
+                  : <><button type="button" className="permission-secondary" onClick={captureRequestedScreenshot} disabled={screenshotBusy}>Capture again</button><button type="button" className="permission-primary" onClick={shareApprovedScreenshot} disabled={screenshotBusy || !!screenshotDescription}><Upload size={14}/>{screenshotBusy ? 'Analyzing…' : screenshotDescription ? 'Analyzed' : 'Approve and analyze'}</button></>}
               </div>
             </>}
             {permissionError && (!computerSettings.enabled || !computerSettings.screenVision) && <div className="permission-modal-error" role="alert"><AlertCircle size={14}/>{permissionError}</div>}
