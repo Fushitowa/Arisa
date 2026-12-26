@@ -138,7 +138,7 @@ async function startVite() {
 
 function shouldListenForWake() {
   return backendReady && listenerEnabled && !quitting
-    && (!windowRef || windowRef.isDestroyed() || !windowRef.isVisible() || voiceUiState === 'idle')
+    && (!windowRef || windowRef.isDestroyed() || voiceUiState === 'idle' || voiceUiState === 'session-idle')
 }
 
 function startupOptions() {
@@ -531,7 +531,7 @@ function createWindow() {
     backgroundColor: '#09090d',
     icon: appIconPath,
     title: 'Arisa AI',
-    webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   })
   wakeRendererReady = false
   windowRef.webContents.on('did-start-loading', () => { wakeRendererReady = false })
@@ -540,15 +540,14 @@ function createWindow() {
   windowRef.on('close', event => {
     if (!quitting) {
       event.preventDefault()
-      windowRef.webContents.send('window-hidden')
-      voiceUiState = 'idle'
+      // Keep an explicitly active voice session alive while the window is in
+      // the tray. The user can end the session from the UI before hiding it.
       windowRef.hide()
       reconcileWakeListener()
     }
   })
   windowRef.on('minimize', () => {
-    windowRef.webContents.send('window-hidden')
-    voiceUiState = 'idle'
+    // Minimizing should not silently end the user's active voice session.
     reconcileWakeListener()
   })
 }
@@ -586,17 +585,25 @@ app.whenReady().then(async () => {
   ipcMain.handle('computer:get-settings', () => ({
     enabled: readSettings().computerUseEnabled === true,
     screenVision: readSettings().screenVisionEnabled === true,
+    voiceScreenAnalysis: readSettings().voiceScreenAnalysisEnabled === true,
     sessionToken: computerSessionToken,
   }))
   ipcMain.handle('computer:set-settings', (_event, update) => {
+    const previous = readSettings()
+    const enabled = update?.enabled === true
+    const screenVision = enabled && update?.screenVision === true
     const settings = {
-      computerUseEnabled: update?.enabled === true,
-      screenVisionEnabled: update?.enabled === true && update?.screenVision === true,
+      computerUseEnabled: enabled,
+      screenVisionEnabled: screenVision,
+      voiceScreenAnalysisEnabled: screenVision && (update?.voiceScreenAnalysis === undefined
+        ? previous.voiceScreenAnalysisEnabled === true
+        : update.voiceScreenAnalysis === true),
     }
     saveSettings(settings)
     return {
       enabled: settings.computerUseEnabled,
       screenVision: settings.screenVisionEnabled,
+      voiceScreenAnalysis: settings.voiceScreenAnalysisEnabled,
       sessionToken: computerSessionToken,
     }
   })

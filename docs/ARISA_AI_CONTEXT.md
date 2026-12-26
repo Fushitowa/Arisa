@@ -1,6 +1,6 @@
 # Arisa AI project context
 
-Current application version: **0.4.2**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
+Current application version: **0.4.3**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
 
 # Arisa project knowledge
 
@@ -11,6 +11,8 @@ Arisa AI is Ken's personal Windows AI assistant. It combines text and voice conv
 This file is the maintained source for the AI context export. Update it when behavior, architecture, limitations or setup change. The export adds the current package version, discovered skills, API routes and Git history automatically.
 
 ## Recent release highlights
+
+- v0.4.3 adds explicitly enabled, one-shot screenshot analysis for direct voice screen questions and keeps an active voice session alive while the Electron window is minimized or hidden to the tray. Screenshot analysis is opt-in, occurs only for a direct screen request, and does not run continuously. The local wake listener pauses while the conversation microphone is active and resumes during idle periods.
 
 - v0.4.2 recognizes natural screen questions such as “Can you see my screen?” and routes them through the existing computer observation flow when enabled.
 
@@ -32,11 +34,11 @@ This file is the maintained source for the AI context export. Update it when beh
 - Electron's Windows shell is in `electron/main.cjs`. It launches the local Python API and a separate wake listener, manages the tray and coordinates microphone use.
 - The FastAPI application in `backend/main.py` owns chat, Groq requests, voice endpoints, model settings, conversations, memories, tasks and document handling. SQLite stores application data locally. `backend/skill_loader.py` discovers prompt skills and validates their metadata.
 - `backend/brain/` prepares structured chat and voice turns using existing application services. It preserves separate voice formatting and history limits, and includes recent document excerpts for text chat. Existing generation, tool execution and streaming remain in the application. See `docs/ARISA_BRAIN.md`.
-- `backend/screen_perception.py` shapes accessible UI text and parses model-provided screen OCR and summaries. `backend/computer_use.py` captures the selected monitor and reads foreground-window metadata. Visual analysis runs only through the existing approved screenshot endpoint.
+- `backend/screen_perception.py` shapes accessible UI text and parses model-provided screen OCR and summaries. `backend/computer_use.py` captures the selected monitor and reads foreground-window metadata. The review modal keeps its per-capture approval flow; direct voice screen analysis is a separate explicit opt-in and captures one image only after a matching user request.
 - `backend/personality.py` stores the selected conversation style in existing settings. `backend/voice_delivery.py` supplies bounded speech delivery presets. `src/voice/` contains speech detection, expression selection and voice settings helpers.
 - `backend/computer_use.py` implements Windows application interaction. Computer interaction and screenshot sharing are separate opt-ins. Desktop actions are limited by the application and users can cancel tasks.
 - Computer tool loops use task-local observations and return a fresh text observation after supported actions when available. A matching focused window can be verified directly. Other observations do not by themselves establish that the requested outcome occurred. The loop has a cooperative 120-second deadline and checks cancellation between operations. In-flight Windows operations may finish before stopping.
-- `backend/wake_listener.py` uses Vosk and sounddevice for local wake recognition. The supported phrases are “Wake up Arisa,” “Arisa open,” and “I need you Arisa.” The listener pauses when the conversation microphone is in use.
+- `backend/wake_listener.py` uses Vosk and sounddevice for local wake recognition. The supported phrases are “Wake up Arisa,” “Arisa open,” and “I need you Arisa.” The listener pauses when the conversation microphone is in use. An active Electron voice session remains running while the window is minimized or hidden to the tray.
 - `native/` contains a C++17 audio library and CMake tests. `backend/native_audio.py` uses ctypes to access its bounded PCM buffer, RMS and peak measurements and optional filter. The native path is opt-in and falls back to the original PCM path when unavailable. The browser's compressed audio is sent to Groq unchanged.
 
 ## Conversation and voice
@@ -118,6 +120,10 @@ Use this context as a starting point and inspect the current source before propo
 ## Git change history
 
 First-parent Git history, grouped by the package version at each commit. Commit subjects describe recorded changes.
+
+### Package version 0.4.2
+
+- 2026-12-26 `051e52c8` — route natural screen questions to observation tools
 
 ### Package version 0.4.1
 

@@ -1,5 +1,11 @@
 # Arisa AI
 
+## v0.4.3 — On-demand screen vision and background voice
+
+Arisa can answer direct voice questions about the current display with a one-shot screenshot, identify the active application/window, and describe visible content. This requires computer interaction, screenshot sharing, and the new **Analyze screen when I ask in voice** permission. Arisa captures only when a direct screen question is asked; it does not continuously capture or send screenshots. If that permission is off, screen questions can still use accessible window/control information where available.
+
+An active voice session now stays alive when the desktop window is minimized or hidden to the tray. Arisa’s wake listener pauses during an active microphone session and resumes when the voice session is idle, preventing the two listeners from competing. Use **End session** to stop active voice capture; choosing Quit from the tray exits Arisa.
+
 ## v0.4.2 — Natural screen questions
 
 Voice requests such as “Can you see my screen?” now enter the existing computer observation path when computer interaction is enabled. This fixes the invalid `observe_screen` tool-call response caused when a screen question was routed to ordinary streamed chat without the computer tools. Existing screenshot review and approval still apply for image-based analysis.
