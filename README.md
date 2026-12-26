@@ -1,5 +1,9 @@
 # Arisa AI
 
+## v0.4.2 — Natural screen questions
+
+Voice requests such as “Can you see my screen?” now enter the existing computer observation path when computer interaction is enabled. This fixes the invalid `observe_screen` tool-call response caused when a screen question was routed to ordinary streamed chat without the computer tools. Existing screenshot review and approval still apply for image-based analysis.
+
 ## v0.4.1 — Screen perception
 
 Phase 1 screen perception adds selected-display capture, active-window details, accessible UI element descriptions and text extraction through the configured vision model. The user reviews each local screenshot before approving analysis. See [Screen perception](docs/ARISA_SCREEN_PERCEPTION.md) for configuration and limitations.

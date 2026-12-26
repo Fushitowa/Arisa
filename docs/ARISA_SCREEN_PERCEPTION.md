@@ -2,6 +2,8 @@
 
 Arisa AI v0.4.1 extends the existing user-reviewed screenshot workflow with structured Windows screen details.
 
+Arisa AI v0.4.2 recognizes natural voice requests such as “Can you see my screen?” as requests for the existing computer observation flow when computer interaction is enabled.
+
 ## User flow
 
 1. In the desktop voice screen, open screenshot review.

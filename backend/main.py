@@ -261,12 +261,17 @@ def computer_action_is_requested(message: str) -> bool:
     """Require a present-tense, clear request before exposing the interaction loop."""
     text = (message or "").casefold().strip()
     screen_request = bool(re.search(
-        r"\b(look at|inspect|read|describe|summari[sz]e|what(?:'s| is| does)?.{0,35}(?:on|in|displayed on|shown on) (?:my )?(?:screen|display)|"
+        r"\b(?:look at|inspect|read|describe|summari[sz]e|"
+        r"(?:can|could|would)\s+(?:you|arisa)\s+(?:please\s+)?(?:see|view|look at|read|inspect|check|describe|summari[sz]e)\s+(?:what(?:'s| is)\s+)?(?:on\s+)?(?:my\s+)?(?:screen|display)|"
+        r"what(?:'s| is| does)?.{0,35}(?:on|in|displayed on|shown on) (?:my )?(?:screen|display)|"
         r"what.{0,30}(?:this|that) error|explain.{0,25}(?:this|that) (?:error|dialog|window))\b",
         text,
     ))
     if screen_request:
-        return not re.search(r"\b(don't|do not|never|not|cannot|can't)\b", text)
+        return not re.search(
+            r"\b(?:don't|do not|never|cannot|can't)\s+(?:you\s+)?(?:look at|see|view|read|inspect|check|describe|summari[sz]e)\b",
+            text,
+        )
     if re.match(r"\s*(?:what|which|how|why|when|where|whether)\b", text):
         return False
     verbs = r"open|launch|start|close|exit|quit|search|browse|navigate|click|scroll|type|write|save|read|summari[sz]e|play|pause|resume|skip|increase|decrease"
@@ -444,7 +449,7 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE   = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 ELEVENLABS_MODEL   = os.getenv("ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")
 
-app = FastAPI(title="Arisa AI API", version="0.4.1")
+app = FastAPI(title="Arisa AI API", version="0.4.2")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 

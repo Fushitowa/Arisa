@@ -1,6 +1,6 @@
 # Arisa AI project context
 
-Current application version: **0.4.1**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
+Current application version: **0.4.2**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
 
 # Arisa project knowledge
 
@@ -11,6 +11,8 @@ Arisa AI is Ken's personal Windows AI assistant. It combines text and voice conv
 This file is the maintained source for the AI context export. Update it when behavior, architecture, limitations or setup change. The export adds the current package version, discovered skills, API routes and Git history automatically.
 
 ## Recent release highlights
+
+- v0.4.2 recognizes natural screen questions such as “Can you see my screen?” and routes them through the existing computer observation flow when enabled.
 
 - v0.4.1 adds screen perception to the reviewed screenshot flow. It reports active-window details, display dimensions, accessible UIA elements and model-extracted visible text. Screenshot analysis requires both saved screenshot permission and per-preview approval. See `docs/ARISA_SCREEN_PERCEPTION.md`.
 
@@ -116,6 +118,10 @@ Use this context as a starting point and inspect the current source before propo
 ## Git change history
 
 First-parent Git history, grouped by the package version at each commit. Commit subjects describe recorded changes.
+
+### Package version 0.4.1
+
+- 2026-12-26 `7bd1298f` — add screen perception and approved visual analysis
 
 ### Package version 0.4.0
 

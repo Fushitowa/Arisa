@@ -8,6 +8,8 @@ This file is the maintained source for the AI context export. Update it when beh
 
 ## Recent release highlights
 
+- v0.4.2 recognizes natural screen questions such as “Can you see my screen?” and routes them through the existing computer observation flow when enabled.
+
 - v0.4.1 adds screen perception to the reviewed screenshot flow. It reports active-window details, display dimensions, accessible UIA elements and model-extracted visible text. Screenshot analysis requires both saved screenshot permission and per-preview approval. See `docs/ARISA_SCREEN_PERCEPTION.md`.
 
 - v0.4.0 improves voice endpoint detection and filtered recording, adds optional spoken interruptions and emotion-aware speech delivery, and shares conversation styles and workspace history between text and voice. Character variants reuse existing artwork and animation follows the audio envelope. See `docs/ARISA_PHASE_3.md`.
