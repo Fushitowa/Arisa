@@ -1,6 +1,14 @@
 # Screen Perception
 
+## v0.4.5 voice and screen view
+
+With computer interaction, screenshot sharing, and voice screen analysis enabled, I can say “Arisa, analyze my screen,” “Arisa, can you see my screen?” or “Arisa, can you explain what's in my screen?” Arisa captures one image, opens a small desktop window, and speaks the description in chunks as the vision model responds. The local wake listener recognizes a limited set of these phrases while idle. Recognition depends on the microphone and Vosk model.
+
+The **Review** button opens the same small window for manual capture. I can review the preview and approve it before sharing. The result is displayed and read aloud. Screen images are held in memory for the request and are not intentionally saved by the screen view.
+
 Arisa AI v0.4.1 extends the existing user-reviewed screenshot workflow with structured Windows screen details. Arisa AI v0.4.3 adds a separate, optional one-shot screen analysis path for direct voice requests.
+
+In v0.4.4, desktop capture works when Windows cannot identify a foreground window. The preview reports that window information is unavailable. Sharing analyzes the exact approved preview even if focus has since changed. Actions still require a fresh observed window.
 
 Arisa AI v0.4.2 recognizes natural voice requests such as “Can you see my screen?” as requests for the computer observation flow when computer interaction is enabled.
 

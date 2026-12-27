@@ -1,6 +1,24 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('arisaDesktop', {
+  openScreenPanel(state) { ipcRenderer.send('screen:open', state) },
+  openScreenReview() { ipcRenderer.send('screen:review') },
+  prepareScreenCapture() { return ipcRenderer.invoke('screen:capture-ready') },
+  restoreScreenPanel() { ipcRenderer.send('screen:restore') },
+  speakScreenResult(text) { ipcRenderer.send('screen:speak', text) },
+  onScreenSpeech(callback) {
+    const handler = (_event, text) => callback(text)
+    ipcRenderer.on('screen:speak', handler)
+    return () => ipcRenderer.removeListener('screen:speak', handler)
+  },
+  updateScreenPanel(state) { ipcRenderer.send('screen:update', state) },
+  getScreenPanel() { return ipcRenderer.invoke('screen:get') },
+  closeScreenPanel() { ipcRenderer.send('screen:close') },
+  onScreenPanel(callback) {
+    const handler = (_event, state) => callback(state)
+    ipcRenderer.on('screen:state', handler)
+    return () => ipcRenderer.removeListener('screen:state', handler)
+  },
   getComputerSettings() {
     return ipcRenderer.invoke('computer:get-settings')
   },

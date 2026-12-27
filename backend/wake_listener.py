@@ -32,6 +32,21 @@ WAKE_TRANSCRIPT_ALIASES = {
     "i need you or risa": "i need you arisa",
 }
 WAKE_GRAMMAR = sorted(AUTHORIZED_WAKE_PHRASES | WAKE_TRANSCRIPT_ALIASES.keys())
+SCREEN_COMMANDS = {
+    "analyze my screen": "Analyze my screen",
+    "analyse my screen": "Analyze my screen",
+    "analyze mine screen": "Analyze my screen",
+    "can you see my screen": "Can you see my screen?",
+    "can you see mine screen": "Can you see my screen?",
+    "can you explain what is on my screen": "Can you explain what is on my screen?",
+    "can you explain what is in my screen": "Can you explain what is in my screen?",
+    "can you explain what is in mine screen": "Can you explain what is in my screen?",
+    "explain what is on my screen": "Explain what is on my screen",
+}
+# The small English Vosk model often spells Arisa phonetically.
+SCREEN_WAKE_PREFIXES = ("arisa", "or issa", "or risa", "a recent")
+SCREEN_WAKE_GRAMMAR = [f"{prefix} {command}" for prefix in SCREEN_WAKE_PREFIXES for command in SCREEN_COMMANDS]
+WAKE_GRAMMAR = sorted(set(WAKE_GRAMMAR) | set(SCREEN_WAKE_GRAMMAR))
 MIN_WORD_CONFIDENCE = 0.55
 DIAGNOSTIC_PREFIX = "ARISA_WAKE_DIAGNOSTIC "
 
@@ -53,6 +68,21 @@ def normalize_wake_text(text: str) -> str:
 def is_authorized_wake_result(result: dict, min_confidence: float = MIN_WORD_CONFIDENCE) -> bool:
     """Require an exact authorized phrase and confident word-level recognition."""
     return diagnose_wake_result(result, min_confidence)["accepted"]
+
+
+def screen_wake_command(result: dict) -> str | None:
+    """Return only an explicitly supported screen command with confident words."""
+    text = normalize_wake_text(result.get("text", ""))
+    command = next((value for prefix in SCREEN_WAKE_PREFIXES for phrase, value in SCREEN_COMMANDS.items()
+                    if text == f"{prefix} {phrase}"), None)
+    words = result.get("result")
+    try:
+        confidences = [float(word["conf"]) for word in words] if isinstance(words, list) else []
+        if not confidences or any(not math.isfinite(c) or c < MIN_WORD_CONFIDENCE or c > 1 for c in confidences):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return command
 
 
 def diagnose_wake_result(result: dict, min_confidence: float = MIN_WORD_CONFIDENCE) -> dict:
@@ -173,7 +203,10 @@ def run_listener(sd, KaldiRecognizer, Model) -> None:
                 frame = native.process_or_passthrough(frame)
             if recognizer.AcceptWaveform(frame):
                 result = json.loads(recognizer.Result())
+                command = screen_wake_command(result)
                 decision = diagnose_wake_result(result)
+                if command:
+                    decision.update(accepted=True, reason="authorized_screen_command")
                 if decision["transcript"]:
                     emit_wake_diagnostic("phrase_result", **decision)
                 last_partial = ""
@@ -187,7 +220,7 @@ def run_listener(sd, KaldiRecognizer, Model) -> None:
                     )
                     request = urllib.request.Request(
                         "http://127.0.0.1:8765/wake",
-                        data=json.dumps({"request_id": request_id, "transcript": decision["transcript"]}).encode("utf-8"),
+                        data=json.dumps({"request_id": request_id, "transcript": decision["transcript"], "command": command}).encode("utf-8"),
                         headers={"Content-Type": "application/json"},
                         method="POST",
                     )

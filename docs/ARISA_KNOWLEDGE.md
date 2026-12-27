@@ -8,6 +8,10 @@ This file is the maintained source for the AI context export. Update it when beh
 
 ## Recent release highlights
 
+- v0.4.5 adds a small desktop screen view and spoken screen descriptions. Direct voice requests capture one image after the saved voice screen permission is enabled, then stream the vision response through the existing speech queue. The local wake listener recognizes a limited set of screen commands. Manual screenshot review uses the small window and speaks the approved analysis.
+
+- v0.4.4 fixes desktop screenshot capture when no active window is reported. Screenshot approval uses the reviewed image even if focus changes. Window interaction still requires a fresh window observation.
+
 - v0.4.3 adds explicitly enabled, one-shot screenshot analysis for direct voice screen questions and keeps an active voice session alive while the Electron window is minimized or hidden to the tray. Screenshot analysis is opt-in, occurs only for a direct screen request, and does not run continuously. The local wake listener pauses while the conversation microphone is active and resumes during idle periods.
 
 - v0.4.2 recognizes natural screen questions such as “Can you see my screen?” and routes them through the existing computer observation flow when enabled.
@@ -34,7 +38,7 @@ This file is the maintained source for the AI context export. Update it when beh
 - `backend/personality.py` stores the selected conversation style in existing settings. `backend/voice_delivery.py` supplies bounded speech delivery presets. `src/voice/` contains speech detection, expression selection and voice settings helpers.
 - `backend/computer_use.py` implements Windows application interaction. Computer interaction and screenshot sharing are separate opt-ins. Desktop actions are limited by the application and users can cancel tasks.
 - Computer tool loops use task-local observations and return a fresh text observation after supported actions when available. A matching focused window can be verified directly. Other observations do not by themselves establish that the requested outcome occurred. The loop has a cooperative 120-second deadline and checks cancellation between operations. In-flight Windows operations may finish before stopping.
-- `backend/wake_listener.py` uses Vosk and sounddevice for local wake recognition. The supported phrases are “Wake up Arisa,” “Arisa open,” and “I need you Arisa.” The listener pauses when the conversation microphone is in use. An active Electron voice session remains running while the window is minimized or hidden to the tray.
+- `backend/wake_listener.py` uses Vosk and sounddevice for local wake recognition. It supports the three wake phrases and a limited set of direct screen commands addressed to Arisa. Recognition depends on the local Vosk model and microphone. The listener pauses when the conversation microphone is in use. An active Electron voice session remains running while the window is minimized or hidden to the tray.
 - `native/` contains a C++17 audio library and CMake tests. `backend/native_audio.py` uses ctypes to access its bounded PCM buffer, RMS and peak measurements and optional filter. The native path is opt-in and falls back to the original PCM path when unavailable. The browser's compressed audio is sent to Groq unchanged.
 
 ## Conversation and voice

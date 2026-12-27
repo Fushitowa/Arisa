@@ -304,7 +304,8 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
       if (!response.ok) throw new Error(data.detail || 'Groq could not analyze the screenshot.')
       if (data.shared !== true || !data.description) throw new Error('Groq did not confirm the screenshot analysis.')
       setScreenshotDescription(data.description)
-      setScreenPerception(data)
+      setScreenPerception({ ...data, active_window: screenshotPreview.window || data.active_window, ui_elements: screenshotPreview.ui_elements || data.ui_elements })
+      await playTTS(data.description)
     } catch (error) {
       setPermissionError(error.message || 'Could not share the approved screenshot.')
     } finally {
@@ -541,9 +542,14 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
     }
   }, [])
 
+  useEffect(() => {
+    if (!desktopMode || !window.arisaDesktop?.onScreenSpeech) return
+    return window.arisaDesktop.onScreenSpeech(text => { if (text) void playTTS(text) })
+  }, [desktopMode, playTTS])
+
   // ── Process audio blob → backend ──────────────────────────────────────────
-  const processAudio = useCallback(async blob => {
-    if (blob.size < MIN_BLOB_BYTES) { setOrbState('idle'); return }
+  const processAudio = useCallback(async (blob, spokenCommand = '') => {
+    if (!spokenCommand && (!blob || blob.size < MIN_BLOB_BYTES)) { setOrbState('idle'); return }
     setOrbState('thinking')
     setMicAnalyser(null)
     setReply('')
@@ -558,6 +564,8 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
     let partialReply = ''
     let receivedSentence = false
     let responseEmotion = 'neutral'
+    let screenPanel = false
+    let screenDescription = ''
     let resolveSpeechComplete
     const speechComplete = new Promise(resolve => { resolveSpeechComplete = resolve })
 
@@ -627,10 +635,17 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
         responseEmotion = payload.emotional_state || 'neutral'
         setArisaEmotion(expressionForEmotionalState(responseEmotion))
         setStatusHint('Thinking…')
+      } else if (event === 'screen_preview') {
+        screenPanel = true
+        window.arisaDesktop?.openScreenPanel?.(payload)
       } else if (event === 'sentence') {
         const sentence = String(payload.text || '').trim()
         if (!sentence) return
         receivedSentence = true
+        if (screenPanel) {
+          screenDescription = screenDescription ? `${screenDescription} ${sentence}` : sentence
+          window.arisaDesktop?.updateScreenPanel?.({ description: screenDescription, status: 'Analyzing' })
+        }
         partialReply = partialReply ? `${partialReply} ${sentence}` : sentence
         setReply(partialReply)
         speechQueue.push({ text: sentence, audio: null, emotion: speechEmotion(responseEmotion, inferArisaEmotion(sentence)) })
@@ -638,6 +653,7 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
         void drainSpeechQueue()
       } else if (event === 'done') {
         responseFinished = true
+        if (screenPanel) window.arisaDesktop?.updateScreenPanel?.({ description: payload.reply || screenDescription, status: 'Complete' })
         const finalReply = payload.reply || partialReply
         setReply(finalReply)
         responseEmotion = payload.emotional_state || responseEmotion
@@ -655,14 +671,14 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
     let taskId = ''
     try {
       const fd = new FormData()
-      fd.append('file', blob, 'voice.webm')
-      if (convIdRef.current) fd.append('conversation_id', convIdRef.current)
-      fd.append('desktop_mode', String(desktopMode))
-      fd.append('computer_use', String(computerSettings.enabled))
-      fd.append('screen_vision', String(computerSettings.enabled && computerSettings.screenVision))
-      // The backend keeps ordinary voice turns streamed even when computer use
-      // is enabled. It switches to a tool result only for an explicit computer task.
-      fd.append('stream_response', 'true')
+      if (!spokenCommand) {
+        fd.append('file', blob, 'voice.webm')
+        if (convIdRef.current) fd.append('conversation_id', convIdRef.current)
+        fd.append('desktop_mode', String(desktopMode))
+        fd.append('computer_use', String(computerSettings.enabled))
+        fd.append('screen_vision', String(computerSettings.enabled && computerSettings.screenVision))
+        fd.append('stream_response', 'true')
+      }
       taskId = computerSettings.enabled ? window.crypto.randomUUID() : ''
       if (taskId) {
         computerTaskRef.current = taskId
@@ -671,7 +687,12 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
       }
 
       const headers = computerSettings.sessionToken ? { 'X-Arisa-Computer-Token': computerSettings.sessionToken } : {}
-      const res = await fetch(`${API}/arisa/voice`, { method: 'POST', headers, body: fd, signal: controller.signal })
+      const res = await fetch(`${API}/arisa/${spokenCommand ? 'voice-screen-command' : 'voice'}`, {
+        method: 'POST', headers: spokenCommand ? { ...headers, 'Content-Type': 'application/json' } : headers,
+        body: spokenCommand ? JSON.stringify({ command: spokenCommand, conversation_id: convIdRef.current,
+          computer_use: computerSettings.enabled, screen_vision: computerSettings.screenVision }) : fd,
+        signal: controller.signal,
+      })
       if (cancelled || (taskId && computerTaskRef.current !== taskId)) return
       if (!res.ok) throw new Error((await readApiResult(res, 'Voice API request')).detail || 'Voice API request failed.')
       if (res.headers.get('content-type')?.includes('application/json')) {
@@ -1101,10 +1122,13 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
         request_id: request?.request_id,
         transcript: request?.transcript,
       })
-      if (orbStateRef.current === 'idle') startListening('wake')
+      if (orbStateRef.current === 'idle' && request?.command && apiStatus === 'ready') {
+        setSession(true)
+        void processAudioRef.current?.(null, request.command)
+      } else if (orbStateRef.current === 'idle') startListening('wake')
       else window.arisaDesktop?.reportWakeDiagnostic?.('wake_renderer_busy')
     })
-  }, [desktopMode, startListening])
+  }, [desktopMode, startListening, apiStatus])
 
   useEffect(() => {
     if (!desktopMode) return
@@ -1338,7 +1362,7 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
         </div>
         <div className="wake-setting-row startup-row">
           <div><strong>Share requested screenshots with Groq</strong><span>Also send a screenshot when visual detail is needed. It may contain private information; close sensitive windows first.</span></div>
-          <button type="button" className="permission-open-button" aria-label="Open screenshot review and sharing" onClick={() => openPermissionDialog('screenshot')}><Monitor size={13}/>Review</button>
+          <button type="button" className="permission-open-button" aria-label="Open screenshot review and sharing" onClick={() => window.arisaDesktop?.openScreenReview ? window.arisaDesktop.openScreenReview() : openPermissionDialog('screenshot')}><Monitor size={13}/>Review</button>
         </div>
         <p className="wake-private-note"><CheckCircle2 size={13}/> Computer access is opt-in. Screenshot images stay local until you review one and approve sharing.</p>
         {wakeStatus.error && <div className="wake-listener-error" role="alert"><AlertCircle size={15}/><span>{wakeStatus.error}</span></div>}

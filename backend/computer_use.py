@@ -178,6 +178,27 @@ def _send_unicode_text(value: str) -> None:
 def observe_screen(include_screenshot: bool = False, monitor_index: int = 0) -> dict[str, Any]:
     """Inspect the foreground window and accessible controls, optionally returning a screenshot."""
     global _last_observation
+    if include_screenshot:
+        # A desktop can be captured even when UI Automation has no active window.
+        captured = screen_capture(monitor_index)
+        try:
+            result = observe_screen(include_screenshot=False)
+            _current_observation()["has_screenshot"] = True
+        except Exception:
+            # Never leave a previous window handle usable after inspection fails.
+            empty = {"at": time.monotonic(), "handle": None, "controls": [], "has_screenshot": False}
+            if _task_observation.get() is None:
+                _last_observation = empty
+            else:
+                _task_observation.set(empty)
+            result = {"active_window": "No active window detected",
+                      "window": {"title": "No active window detected"},
+                      "control_count": 0, "controls": [], "observed_at": time.strftime("%H:%M:%S")}
+        result.update({
+            "screenshot_data_url": captured["image_data_url"],
+            "screen": captured["screen"], "monitors": captured["monitors"],
+        })
+        return result
     window = _foreground_window()
     if not window:
         raise RuntimeError("There is no active application window to inspect.")
@@ -223,11 +244,6 @@ def observe_screen(include_screenshot: bool = False, monitor_index: int = 0) -> 
         "controls": [c for c in controls if c["visible"] and (c["name"] or c["type"] in {"Button", "Edit", "TabItem", "MenuItem", "ListItem"})][:80],
         "observed_at": time.strftime("%H:%M:%S"),
     }
-    if include_screenshot:
-        captured = screen_capture(monitor_index)
-        result["screenshot_data_url"] = captured["image_data_url"]
-        result["screen"] = captured["screen"]
-        result["monitors"] = captured["monitors"]
     return result
 
 

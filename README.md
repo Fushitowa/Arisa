@@ -1,218 +1,30 @@
 # Arisa AI
 
-## v0.4.3 — On-demand screen vision and background voice
+Arisa is my personal Windows assistant. I use her for voice and text chats, memories, tasks, documents, and approved desktop actions.
 
-Arisa can answer direct voice questions about the current display with a one-shot screenshot, identify the active application/window, and describe visible content. This requires computer interaction, screenshot sharing, and the new **Analyze screen when I ask in voice** permission. Arisa captures only when a direct screen question is asked; it does not continuously capture or send screenshots. If that permission is off, screen questions can still use accessible window/control information where available.
+## v0.4.5
 
-An active voice session now stays alive when the desktop window is minimized or hidden to the tray. Arisa’s wake listener pauses during an active microphone session and resumes when the voice session is idle, preventing the two listeners from competing. Use **End session** to stop active voice capture; choosing Quit from the tray exits Arisa.
+I can ask “Arisa, analyze my screen,” “Arisa, can you see my screen?” or “Arisa, can you explain what's in my screen?” Arisa opens a small screen view and speaks her description as it arrives. I can also open **Review** under screenshot sharing, approve a preview, and hear the result.
 
-## v0.4.2 — Natural screen questions
+Screen analysis requires computer interaction, screenshot sharing, and the voice screen analysis option in the desktop permissions. Voice requests send one screenshot to the configured vision model. The wake listener recognizes a limited set of phrases locally.
 
-Voice requests such as “Can you see my screen?” now enter the existing computer observation path when computer interaction is enabled. This fixes the invalid `observe_screen` tool-call response caused when a screen question was routed to ordinary streamed chat without the computer tools. Existing screenshot review and approval still apply for image-based analysis.
-
-## v0.4.1 — Screen perception
-
-Phase 1 screen perception adds selected-display capture, active-window details, accessible UI element descriptions and text extraction through the configured vision model. The user reviews each local screenshot before approving analysis. See [Screen perception](docs/ARISA_SCREEN_PERCEPTION.md) for configuration and limitations.
-
-## v0.4.0 — Voice, personality and expressions
-
-Phase 3 adds adaptive speech endpoint detection, filtered microphone recording, optional spoken interruptions, emotion-aware speech delivery and shared conversation styles. Voice and text can continue the same workspace conversation. Character animation follows the measured audio level and uses contextual expression variants.
-
-See [Phase 3 implementation notes](docs/ARISA_PHASE_3.md) for milestone coverage, setup and verification limits. Windows installer builds use `npm run desktop:dist`.
-
-## v0.3.0 — Arisa Brain foundation
-
-Milestone 13 introduces a shared request preparation layer for text and voice. The Brain selects the configured conversation model, assembles existing context and history, and includes the existing chat document excerpts. Model generation, streaming and desktop tool execution continue through the existing services. See [Arisa Brain](docs/ARISA_BRAIN.md) for boundaries and extension guidance.
-
-Phase 2 milestones 14–24 remain planned. This release does not add semantic memory search or automatic model routing.
-
-## v0.2.9 — Advanced Computer-Use Engine
-
-This release includes Milestone 1's task-local observations, post-action reporting, window-focus verification, cooperative tool-loop deadlines and improved cancellation. The desktop interface stops its pending request when a computer task is cancelled.
-
-The Windows package also includes the generated AI context documents in its resources folder.
-
-The 120-second deadline applies to the computer tool loop. Windows operations already in progress may finish before cancellation takes effect. A fresh observation alone does not confirm that a click, text entry or navigation achieved its intended outcome.
-
-## AI project context
-
-Copy [docs/ARISA_AI_CONTEXT.md](docs/ARISA_AI_CONTEXT.md) into an AI conversation to share Arisa's architecture, features, limitations and recorded change history. A [Word copy](docs/ARISA_AI_CONTEXT.docx) is also generated.
-
-Both files refresh automatically during `npm run build` and `npm run desktop:dist`. Run `npm run docs:refresh` after other changes. Update `docs/ARISA_KNOWLEDGE.md` when behavior changes. The generator adds the current version, skill catalog, API routes and first-parent Git history. Review the generated context before sharing it.
-
-## v0.2.8 — Hybrid Native Engine
-
-This release adds an optional C++17 audio engine with a Python ctypes bridge, bounded PCM buffering, audio measurements and experimental filtering for the local Vosk wake listener. Python continues to handle the application and Groq integrations. The existing copy-only wake path remains the default.
-
-Windows desktop releases build and test the native library before packaging. Install CMake and the Visual Studio C++ build tools, then run `npm run desktop:dist`. See [Native audio engine](native/README.md) for setup, options and limitations.
-
-For the optional C++ audio engine, Windows build steps and extension guidance, see [Native audio engine](native/README.md).
-
-Arisa AI is my personal Windows assistant. I built it with React, Electron, FastAPI, SQLite, and Groq, but it began as more than a piece of software. It is a place where I experiment, learn, and turn difficult feelings into something useful.
-
-Arisa can hold voice and text conversations, listen for an offline wake phrase, open a small allowlist of desktop applications, remember information across chats, keep personal tasks and memories, and interact with some Windows applications with my permission. My Groq API key and local application data stay with the app instead of being placed in the frontend.
-
-## What Arisa Can Do
-
-- Have voice and text conversations through a responsive desktop interface
-- Listen for wake phrases without sending microphone audio to a cloud service
-- Open and close a limited selection of Windows applications
-- Launch apps and control Spotify through a dedicated Desktop Application Controller skill
-- Perceive the screen and interact with keyboard and mouse controls only after I enable it
-- Navigate supported websites, write in Notepad, and control Spotify through separate skills
-- Store conversation history, memories, and tasks in SQLite
-- Adapt Arisa's conversational tone to clear emotional cues, with temporary per-chat states
-- Keep my protected creator identity separate from editable personal memories
-- Read bounded excerpts from uploaded PDF, TXT, and Markdown documents
-- Stream voice replies through a configured device or online speech provider
-
-## Getting Started
-
-### Run the Windows desktop app
-
-Open PowerShell in the project folder and run:
+## Run locally
 
 ```powershell
 npm install
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
 cd ..
 npm run desktop
 ```
 
-Before the first launch, copy `backend/.env.example` to `backend/.env` and add my Groq API key.
+Add my Groq API key to `backend/.env` before launching. For a Windows installer, I use `npm run desktop:dist` with CMake and the Visual Studio C++ tools installed.
 
-The desktop app will start the local API and Vite interface as needed.
+## Project context
 
-### Use the Quick Start control panel
-
-Open `quick_start.pyw` from File Explorer. From there, I can start all services together or start the API and frontend separately. The panel also shows the SQLite database status, opens the database folder, and provides the main controls I use during development.
-
-I can launch the panel from the project root with:
-
-```powershell
-python start.py
-```
-
-### Run the website and API separately
-
-Set up the backend in the first terminal:
-
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Add my Groq API key to `backend/.env`, then start the API:
-
-```powershell
-uvicorn main:app --reload
-```
-
-In a second terminal, start the frontend from the project root:
-
-```powershell
-npm install
-npm run dev
-```
-
-Open the local URL printed by Vite. The API documentation is available at `http://127.0.0.1:8000/docs`.
-
-## Voice Activation and Privacy
-
-I can enable voice activation in the desktop app and say **“Wake up Arisa,” “Arisa open,”** or **“I need you Arisa”** to start voice input. These are the only accepted wake phrases.
-
-Wake phrase detection happens locally. Arisa uses Vosk on this device, and it does not save or send the wake-listener microphone audio to a cloud service. The downloaded English model does not include “Arisa” in its dictionary, so the listener uses narrowly matched recognition variants for the three supported phrases.
-
-When Arisa's window is closed or minimized, the app stays in the Windows system tray. The wake listener can keep running while the app is hidden or idle, but it pauses when Arisa is listening, thinking, or speaking. This prevents the background listener and conversation microphone from competing with each other.
-
-I use the **Voice activation** card in the desktop voice window or the tray menu to enable wake phrases, retry a failed listener, and choose whether Arisa starts with Windows. The **Wake diagnostics** section shows local transcripts, recognition decisions, confidence details, and whether the wake signal reached the voice window.
-
-The diagnostics keep up to 50 events in memory. They are cleared when I close Arisa or clear them manually, and recorded audio is not stored. I can use **Quit Arisa AI** from the tray menu to exit the app completely.
-
-Voice activation settings are saved between launches. Listener errors appear in the voice window, and Windows microphone privacy settings must allow desktop apps to use the microphone. Vosk downloads once on its first use, and the model is about 40 MB.
-
-During a conversation, voice messages use the `/api/arisa/voice` endpoint for transcription and AI replies. Voice replies use my configured speech provider. Microsoft Aria neural speech is the default.
-
-I can optionally enable ElevenLabs for streamed speech. To use it, I set `ELEVENLABS_API_KEY` and `TTS_PROVIDER=elevenlabs` in `backend/.env` during development or in `%APPDATA%\arisa-ai\backend.env` after installation. I also use `ELEVENLABS_VOICE_ID` to change the voice. ElevenLabs may use account credits. If voice generation fails, Arisa falls back to a built-in device voice.
-
-## Emotional Behavior
-
-Arisa can adjust her tone when a conversation includes clear kindness, sadness, frustration, an apology, or disrespect directed at her. The state is temporary and local to that conversation: respectful turns gradually return it toward neutral, apologies reset it, and inactive states expire after 12 hours. Fictional roleplay, reported insults, harmless jokes, and ordinary criticism should not be treated as personal attacks. Arisa can set respectful boundaries while remaining helpful; she does not insult, guilt, or pressure the user.
-
-## Desktop App Launching
-
-Arisa can open or close visible windows for Spotify, Brave, VLC media player, Google Chrome, Steam, Discord, VS Code, Calculator, Notepad, and File Explorer. I can make requests with natural language or text.
-
-She recognizes aliases such as Chrome, Visual Studio Code, and Explorer. She can also infer Spotify from “my music app.” If I say “my browser” without being specific, she asks whether I mean Chrome or Brave. TikTok opens in the default browser. Arisa does not close a browser window just to close TikTok because doing so could disturb unrelated tabs.
-
-Application control is restricted to the allowlist. Windows verifies an app launch before Arisa confirms it. If the app cannot be confirmed, Arisa does not claim that it opened.
-
-For closing apps, Arisa sends a normal Windows close request to the app window and checks whether the visible window closed. The app might display a save prompt or remain running in the background. In that case, Arisa reports when it cannot confirm that closure completed.
-
-## Computer Use and Screen Privacy
-
-Computer interaction is off by default. I turn on **Allow computer interaction** in the desktop **Voice activation** card before asking Arisa to inspect or operate visible applications. This permission is saved on the PC and can be turned off whenever I want.
-
-For a task I request, Arisa can send the active window title and accessible control text to Groq so that it can choose an action. I should close sensitive windows before starting a task. Arisa uses Windows UI Automation to inspect named controls. It can focus a window, click an accessible control, type the text I requested, use a restricted set of keyboard shortcuts, scroll, navigate an http(s) URL in an already-open Brave or Chrome window, and use Spotify media keys while Spotify is active.
-
-The separate **Share requested screenshots with Groq** switch is also off by default. In many cases, accessible controls provide enough information to complete a task without an image. When a requested visual task needs one, Arisa captures a screenshot and sends it to Groq only when this setting is enabled.
-
-Screenshots are not saved or logged by Arisa. I avoid enabling screenshot sharing when sensitive information is visible, because the image would be sent to my configured Groq account.
-
-Before acting, Arisa checks the active app and visible interface. After acting, she checks again to verify the result. I can cancel desktop tasks from the voice screen.
-
-Arisa will not send or submit messages and forms, make purchases, delete files, overwrite documents, change security settings, or enter text into password fields. If a task is unclear or a control cannot be identified safely, she asks for clarification or explains the limitation.
-
-Desktop interaction is Windows-only. Accessibility coverage depends on the application, and browser content that Windows UI Automation cannot expose may require screenshot sharing. The Spotify integration uses the desktop interface and Windows media keys; no Spotify API credentials are configured.
-
-## Skill System
-
-Arisa loads six prompt skills from `backend/skills`: Desktop Application Controller, Computer Use, Screen Perception, Web Browser, Text Editor, and Spotify Controller. Skills provide task-specific instructions; execution is handled by the shared, permission-gated tools in `backend/main.py` and `backend/computer_use.py`. Their front matter declares an ID, description, and comma-separated activation phrases. The loader validates those fields and the Markdown heading, discovers nested `SKILL.md` files, and logs invalid entries without preventing valid skills from loading. Screenshots stay on the separate preview-and-approval path.
-
-## Character Expressions
-
-The current portraits live in `public/characters/arisa/expressions`. The source sheet and a preview are in `assets/expressions`. Run `python scripts/build_expression_assets.py` with Pillow installed to regenerate the portraits. Previous portraits and their source sheets are preserved in `assets/Old Expressions`.
-
-Voice playback selects a portrait from the conversation state and clear cues in each spoken sentence. The portraits are still images with audio reactive movement. Expression selection can occasionally miss nuance in a reply.
-
-## Model Selection and Usage
-
-Choose separate chat and voice models in **Settings**. Arisa checks the configured Groq key's model list, keeps the selection in local SQLite settings, and tries the selected model before the remaining configured Groq models when a request hits a temporary rate limit or service error. The five model IDs can be changed with `GROQ_CHAT_MODELS` in `backend/.env`; models unavailable to the key are disabled in the selector.
-
-The token meter records token totals returned for Arisa's successful generations and estimates remaining daily tokens using `GROQ_DAILY_TOKEN_LIMIT` (default `200000`). It cannot include requests made by other apps sharing the Groq organization. Groq's successful-response token headers report per-minute tokens, which Arisa shows separately when available; use the Groq dashboard for the exact shared daily quota.
-
-The Windows interaction dependencies are listed in `backend/requirements.txt`. Before launching a development build or packaging a new installer, I run:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-## Build the Windows Installer
-
-Install the project dependencies, then run:
-
-```powershell
-npm run desktop:dist
-```
-
-The installer is created in `release/`. The packaged app includes its backend Python environment.
-
-On the first run, I add `GROQ_API_KEY=your_key_here` to `%APPDATA%\arisa-ai\backend.env`. The app stores its SQLite database beside that environment file.
-
-## Data and Limitations
-
-Arisa is configured as my single-user personal assistant. My protected creator identity is initialized in a separate `creator_identity` SQLite table and treated as read-only. Ordinary personal memories are stored separately and can be edited or deleted.
-
-The app has no accounts or sign-in because it is designed for one local user.
-
-Uploaded document excerpts are bounded and added to chat context. Semantic or vector search is not implemented. Authentication, scheduled reminders, and additional approved desktop actions are possible areas for future development.
-
-The API is intended for local development. Authentication and deployment hardening should be added before exposing it to other users.
+[Arisa AI context](docs/ARISA_AI_CONTEXT.md) and the [Word copy](docs/ARISA_AI_CONTEXT.docx) refresh during `npm run build`. I can refresh them separately with `npm run docs:refresh`. More details are in [project knowledge](docs/ARISA_KNOWLEDGE.md) and [screen perception](docs/ARISA_SCREEN_PERCEPTION.md).
 
 ## The Story Behind Arisa AI
 
@@ -298,4 +110,4 @@ There is a person behind every project and every line of code. I am learning tha
 
 ## Project Team
 
-- **Creator and Developer — Ken (Fushitowa):** Created and developed Arisa AI, guiding the project’s direction and handling its design, implementation, feature development, debugging, and maintenance across the frontend, FastAPI backend, SQLite database, and Groq integration.
+Ken (Fushitowa) is the creator and developer.

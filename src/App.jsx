@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowDown, ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FileText, FolderOpen, Menu, MessageSquare, Mic, MoreHorizontal, Paperclip, Plus, Search, Settings2, Sparkles, SquarePen, Sun, WandSparkles, X } from 'lucide-react'
 import VoiceMode from './VoiceMode.jsx'
+import ScreenPanel from './ScreenPanel.jsx'
 import PersonalitySettings from './voice/PersonalitySettings.jsx'
 
 const API = '/api'
@@ -22,7 +23,9 @@ async function readApiResponse(response) {
 }
 
 function App() {
-  const desktopVoice = new URLSearchParams(window.location.search).get('desktop') === 'voice'
+  const desktopPage = new URLSearchParams(window.location.search).get('desktop')
+  if (desktopPage === 'screen') return <ScreenPanel />
+  const desktopVoice = desktopPage === 'voice'
   return desktopVoice ? <div className="desktop-voice-shell"><VoiceMode desktopMode /></div> : <WorkspaceApp />
 }
 

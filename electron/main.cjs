@@ -14,6 +14,8 @@ const backendPort = dev ? 8000 : 8001
 const hiddenAtLaunch = process.argv.includes('--hidden')
 const appIconPath = path.join(root, dev ? 'public' : 'dist', 'arisa-icon.png')
 let windowRef
+let screenWindow
+let screenPanelState = null
 let tray
 let listener
 let listenerRestartAttempts = 0
@@ -327,6 +329,7 @@ function dispatchPendingWake() {
     windowRef.webContents.send('wake-detected', {
       request_id: request.request_id,
       transcript: request.transcript,
+      command: request.command,
     })
   } catch (error) {
     recordWakeDiagnostic('renderer_send_failed', {
@@ -377,10 +380,12 @@ function sendWake(payload = {}) {
   pendingWake = {
     request_id: requestId || `wake-${lastWakeAt}`,
     transcript,
+    command: typeof payload.command === 'string' ? payload.command.slice(0, 180) : '',
     attempts: 0,
     ackTimer: null,
   }
-  showWindow()
+  // Keep the user's current application visible while capturing a screen command.
+  if (!pendingWake.command) showWindow()
   recordWakeDiagnostic('wake_window_show_requested', {
     request_id: pendingWake.request_id,
     transcript,
@@ -552,9 +557,53 @@ function createWindow() {
   })
 }
 
+function showScreenPanel(state) {
+  screenPanelState = state
+  if (screenWindow && !screenWindow.isDestroyed()) {
+    screenWindow.webContents.send('screen:state', screenPanelState)
+    screenWindow.showInactive()
+    return
+  }
+  screenWindow = new BrowserWindow({
+    width: 390, height: 470, minWidth: 320, minHeight: 300,
+    show: false, alwaysOnTop: true, title: 'Arisa screen view', backgroundColor: '#17131f',
+    icon: appIconPath,
+    webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  })
+  screenWindow.loadURL('http://127.0.0.1:5173/?desktop=screen')
+  screenWindow.once('ready-to-show', () => screenWindow?.showInactive())
+  screenWindow.on('closed', () => { screenWindow = null; screenPanelState = null })
+}
+
 app.whenReady().then(async () => {
   if (!ownsSingleInstance) return
   const settings = readSettings()
+  ipcMain.on('screen:open', (event, state) => {
+    if (event.sender !== windowRef?.webContents || !state?.image_data_url?.startsWith('data:image/')) return
+    showScreenPanel({ image_data_url: state.image_data_url, active_window: String(state.active_window || 'Screen').slice(0, 200), description: '', status: 'Analyzing' })
+  })
+  ipcMain.on('screen:review', event => {
+    if (event.sender === windowRef?.webContents) showScreenPanel({ mode: 'review', status: 'Ready' })
+  })
+  ipcMain.handle('screen:capture-ready', async event => {
+    if (event.sender !== screenWindow?.webContents) return false
+    screenWindow.hide()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    return true
+  })
+  ipcMain.on('screen:restore', event => { if (event.sender === screenWindow?.webContents) screenWindow.showInactive() })
+  ipcMain.on('screen:speak', (event, text) => {
+    if (event.sender === screenWindow?.webContents && typeof text === 'string') {
+      windowRef?.webContents.send('screen:speak', text.slice(0, 5000))
+    }
+  })
+  ipcMain.on('screen:update', (event, update) => {
+    if (event.sender !== windowRef?.webContents || !screenPanelState) return
+    screenPanelState = { ...screenPanelState, description: String(update?.description || '').slice(0, 8000), status: String(update?.status || 'Analyzing').slice(0, 40) }
+    if (screenWindow && !screenWindow.isDestroyed()) screenWindow.webContents.send('screen:state', screenPanelState)
+  })
+  ipcMain.handle('screen:get', event => event.sender === screenWindow?.webContents ? screenPanelState : null)
+  ipcMain.on('screen:close', event => { if (event.sender === screenWindow?.webContents) screenWindow.close() })
   listenerEnabled = settings.voiceActivationEnabled !== false
   ipcMain.on('voice-state', (_event, state) => {
     if (!['idle', 'session-idle', 'starting', 'listening', 'thinking', 'speaking'].includes(state)) return
