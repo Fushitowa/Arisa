@@ -2,11 +2,17 @@
 
 Arisa is my personal Windows assistant. I use her for voice and text chats, memories, tasks, documents, and approved desktop actions.
 
-## v0.4.5
+## v0.4.6
 
-I can ask “Arisa, analyze my screen,” “Arisa, can you see my screen?” or “Arisa, can you explain what's in my screen?” Arisa opens a small screen view and speaks her description as it arrives. I can also open **Review** under screenshot sharing, approve a preview, and hear the result.
+The little screen window hides while Arisa captures the screen, so it won't cover anything in the picture. It has a small Arisa avatar that changes while she thinks and speaks. My screen commands and the **Review** button still open the same small window.
+
+I can say “Arisa, analyze my screen,” “Arisa, can you see my screen?” or “Arisa, can you explain what's in my screen?” Arisa opens the small screen view and speaks her description as it arrives. I can also open **Review**, capture a preview, approve it, and hear the result.
 
 Screen analysis requires computer interaction, screenshot sharing, and the voice screen analysis option in the desktop permissions. Voice requests send one screenshot to the configured vision model. The wake listener recognizes a limited set of phrases locally.
+
+## v0.4.5
+
+Added the small screen view, voice commands for screen analysis, and spoken screen descriptions.
 
 ## Run locally
 

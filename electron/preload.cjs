@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('arisaDesktop', {
   openScreenPanel(state) { ipcRenderer.send('screen:open', state) },
   openScreenReview() { ipcRenderer.send('screen:review') },
   prepareScreenCapture() { return ipcRenderer.invoke('screen:capture-ready') },
+  prepareVoiceScreenCapture() { return ipcRenderer.invoke('screen:prepare-voice-capture') },
   restoreScreenPanel() { ipcRenderer.send('screen:restore') },
   speakScreenResult(text) { ipcRenderer.send('screen:speak', text) },
   onScreenSpeech(callback) {

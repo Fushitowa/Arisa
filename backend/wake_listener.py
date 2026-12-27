@@ -41,6 +41,10 @@ SCREEN_COMMANDS = {
     "can you explain what is on my screen": "Can you explain what is on my screen?",
     "can you explain what is in my screen": "Can you explain what is in my screen?",
     "can you explain what is in mine screen": "Can you explain what is in my screen?",
+    "can you explain whats in my screen": "Can you explain what is in my screen?",
+    "can you explain whats in mine screen": "Can you explain what is in my screen?",
+    "can you explain whats on my screen": "Can you explain what is on my screen?",
+    "can you explain what is on my screen": "Can you explain what is on my screen?",
     "explain what is on my screen": "Explain what is on my screen",
 }
 # The small English Vosk model often spells Arisa phonetically.

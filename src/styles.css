@@ -573,9 +573,10 @@
 .screenshot-analysis li{margin:4px 0;font-size:9px;line-height:1.45;overflow-wrap:anywhere}
 .screenshot-analysis li small{display:block;color:#948ba7}
 .screen-panel{height:100vh;overflow:auto;padding:15px;background:#17131f;color:#ebe5f6;font:14px Manrope,system-ui,sans-serif}
-.screen-panel header{display:flex;align-items:center;gap:10px;margin-bottom:14px}.screen-panel header div{display:flex;flex:1;flex-direction:column;gap:3px}
+.screen-panel header{display:flex;align-items:center;gap:10px;margin:-15px -15px 14px;padding:9px 12px;background:#20182b;border-bottom:1px solid #ffffff10;-webkit-app-region:drag}.screen-panel header div{display:flex;flex:1;flex-direction:column;gap:3px}
 .screen-panel-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#302443;color:#bba3ff}
-.screen-panel small{color:#aaa0ba;font-size:11px}.screen-panel header button{display:grid;place-items:center;width:30px;height:30px;border:0;background:transparent;color:#b9afc6;cursor:pointer}
+.screen-panel small{color:#aaa0ba;font-size:11px}.screen-panel header button{display:grid;place-items:center;width:30px;height:30px;border:0;background:transparent;color:#b9afc6;cursor:pointer;-webkit-app-region:no-drag}
+.screen-panel-avatar{width:43px;height:43px;flex:0 0 43px;overflow:hidden;border:1px solid #a28cff3d;border-radius:50%;background:radial-gradient(circle,#564079,#21182d 72%);-webkit-app-region:no-drag}.screen-panel-avatar .arisa-character{width:100%;height:100%;align-items:center}.screen-panel-avatar .arisa-character img{width:100%;height:100%;object-fit:cover;object-position:top center;mask-image:none;-webkit-mask-image:none;filter:drop-shadow(0 2px 4px #0008)}.screen-panel-avatar .character-aura{width:100%;height:100%;top:50%}.screen-panel-avatar .character-sound-rings,.screen-panel-avatar .character-voice-bars{display:none}
 .screen-panel-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.screen-panel-actions button{border:1px solid #705aa0;border-radius:8px;padding:8px 12px;background:#302443;color:#eee5ff;cursor:pointer}.screen-panel-actions button:disabled{opacity:.55;cursor:default}
 .screen-panel img{width:100%;max-height:190px;object-fit:contain;border-radius:9px;background:#0c0a10;border:1px solid #3e3151}
 .screen-panel section{margin-top:12px;padding:12px;border-radius:9px;background:#211a2b}.screen-panel p{margin:6px 0 0;line-height:1.55;white-space:pre-wrap}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Monitor, X } from 'lucide-react'
+import ArisaCharacter from './ArisaCharacter.jsx'
 
 export default function ScreenPanel() {
   const [state, setState] = useState(null)
@@ -44,8 +45,9 @@ export default function ScreenPanel() {
     finally { setBusy(false) }
   }
   const review = state?.mode === 'review'
+  const characterState = ['listening', 'thinking', 'speaking'].includes(state?.status) ? state.status : busy ? 'thinking' : 'idle'
   return <main className="screen-panel">
-    <header><span className="screen-panel-icon"><Monitor size={17}/></span><div><strong>Arisa screen view</strong><small>{state?.status || 'Waiting'}</small></div>
+    <header><div className="screen-panel-avatar"><ArisaCharacter state={characterState} emotion={characterState === 'thinking' ? 'thinking' : 'ai-mode'}/></div><div><strong>Arisa</strong><small>{state?.status === 'speaking' ? 'Speaking' : state?.status === 'thinking' || state?.status === 'Analyzing' ? 'Looking at your screen' : state?.status === 'listening' ? 'Listening' : review ? 'Screen review' : 'Ready'}</small></div>
       <button type="button" aria-label="Close screen view" onClick={() => window.arisaDesktop?.closeScreenPanel?.()}><X size={17}/></button>
     </header>
     {review ? <>

@@ -678,6 +678,8 @@ export default function VoiceMode({ onSwitchToText, onConversationChange, initia
         fd.append('computer_use', String(computerSettings.enabled))
         fd.append('screen_vision', String(computerSettings.enabled && computerSettings.screenVision))
         fd.append('stream_response', 'true')
+      } else {
+        await window.arisaDesktop?.prepareVoiceScreenCapture?.()
       }
       taskId = computerSettings.enabled ? window.crypto.randomUUID() : ''
       if (taskId) {

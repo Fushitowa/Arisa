@@ -1,6 +1,6 @@
 # Arisa AI project context
 
-Current application version: **0.4.5**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
+Current application version: **0.4.6**. This file is generated from the project knowledge and checkout. Paste it into an AI conversation for project context.
 
 # Arisa project knowledge
 
@@ -11,6 +11,8 @@ Arisa AI is Ken's personal Windows AI assistant. It combines text and voice conv
 This file is the maintained source for the AI context export. Update it when behavior, architecture, limitations or setup change. The export adds the current package version, discovered skills, API routes and Git history automatically.
 
 ## Recent release highlights
+
+- v0.4.6 hides the small screen window during screenshot capture and adds a tiny Arisa avatar that follows listening, thinking, and speaking states.
 
 - v0.4.5 adds a small desktop screen view and spoken screen descriptions. Direct voice requests capture one image after the saved voice screen permission is enabled, then stream the vision response through the existing speech queue. The local wake listener recognizes a limited set of screen commands. Manual screenshot review uses the small window and speaks the approved analysis.
 
@@ -125,6 +127,10 @@ Use this context as a starting point and inspect the current source before propo
 ## Git change history
 
 First-parent Git history, grouped by the package version at each commit. Commit subjects describe recorded changes.
+
+### Package version 0.4.5
+
+- 2026-12-27 `ece81eab` — add spoken screen analysis and compact screen popup in v0.4.5
 
 ### Package version 0.4.3
 

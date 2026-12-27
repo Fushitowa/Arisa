@@ -1,5 +1,9 @@
 # Screen Perception
 
+## v0.4.6 small screen window
+
+The small screen window hides before capture and returns after the screenshot is ready. It includes a small Arisa portrait that follows her listening, thinking, speaking, and ready states. Its frameless header can be dragged to reposition it.
+
 ## v0.4.5 voice and screen view
 
 With computer interaction, screenshot sharing, and voice screen analysis enabled, I can say “Arisa, analyze my screen,” “Arisa, can you see my screen?” or “Arisa, can you explain what's in my screen?” Arisa captures one image, opens a small desktop window, and speaks the description in chunks as the vision model responds. The local wake listener recognizes a limited set of these phrases while idle. Recognition depends on the microphone and Vosk model.

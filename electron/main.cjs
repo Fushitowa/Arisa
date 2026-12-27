@@ -566,7 +566,7 @@ function showScreenPanel(state) {
   }
   screenWindow = new BrowserWindow({
     width: 390, height: 470, minWidth: 320, minHeight: 300,
-    show: false, alwaysOnTop: true, title: 'Arisa screen view', backgroundColor: '#17131f',
+    show: false, frame: false, alwaysOnTop: true, title: 'Arisa screen view', backgroundColor: '#17131f',
     icon: appIconPath,
     webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
@@ -591,6 +591,12 @@ app.whenReady().then(async () => {
     await new Promise(resolve => setTimeout(resolve, 300))
     return true
   })
+  ipcMain.handle('screen:prepare-voice-capture', async event => {
+    if (event.sender !== windowRef?.webContents) return false
+    if (screenWindow && !screenWindow.isDestroyed()) screenWindow.hide()
+    await new Promise(resolve => setTimeout(resolve, 350))
+    return true
+  })
   ipcMain.on('screen:restore', event => { if (event.sender === screenWindow?.webContents) screenWindow.showInactive() })
   ipcMain.on('screen:speak', (event, text) => {
     if (event.sender === screenWindow?.webContents && typeof text === 'string') {
@@ -608,6 +614,13 @@ app.whenReady().then(async () => {
   ipcMain.on('voice-state', (_event, state) => {
     if (!['idle', 'session-idle', 'starting', 'listening', 'thinking', 'speaking'].includes(state)) return
     voiceUiState = state
+    if (screenPanelState) {
+      const screenStatus = state === 'speaking' ? 'speaking' : state === 'thinking' ? 'thinking' : state === 'listening' ? 'listening' : state === 'idle' || state === 'session-idle' ? 'Ready' : null
+      if (screenStatus) {
+        screenPanelState = { ...screenPanelState, status: screenStatus }
+        if (screenWindow && !screenWindow.isDestroyed()) screenWindow.webContents.send('screen:state', screenPanelState)
+      }
+    }
     reconcileWakeListener()
     publishWakeStatus()
   })

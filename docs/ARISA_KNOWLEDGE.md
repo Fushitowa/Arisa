@@ -8,6 +8,8 @@ This file is the maintained source for the AI context export. Update it when beh
 
 ## Recent release highlights
 
+- v0.4.6 hides the small screen window during screenshot capture and adds a tiny Arisa avatar that follows listening, thinking, and speaking states.
+
 - v0.4.5 adds a small desktop screen view and spoken screen descriptions. Direct voice requests capture one image after the saved voice screen permission is enabled, then stream the vision response through the existing speech queue. The local wake listener recognizes a limited set of screen commands. Manual screenshot review uses the small window and speaks the approved analysis.
 
 - v0.4.4 fixes desktop screenshot capture when no active window is reported. Screenshot approval uses the reviewed image even if focus changes. Window interaction still requires a fresh window observation.
